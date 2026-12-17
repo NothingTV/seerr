@@ -1,5 +1,6 @@
 import type { PlexDevice } from '@server/interfaces/api/plexInterfaces';
 import cacheManager from '@server/lib/cache';
+import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
 import { randomUUID } from 'node:crypto';
 import xml2js from 'xml2js';
@@ -279,12 +280,11 @@ class PlexTvAPI extends ExternalAPI {
     }
   }
 
-  public async checkUserAccess(
-    userId: number,
-    machineId: string
-  ): Promise<boolean> {
+  public async checkUserAccess(userId: number): Promise<boolean> {
+    const settings = getSettings();
+
     try {
-      if (!machineId) {
+      if (!settings.plex.machineId) {
         throw new Error('Plex is not configured!');
       }
 
@@ -301,7 +301,7 @@ class PlexTvAPI extends ExternalAPI {
       }
 
       return !!user.Server?.find(
-        (server) => server.$.machineIdentifier === machineId
+        (server) => server.$.machineIdentifier === settings.plex.machineId
       );
     } catch (e) {
       logger.error(`Error checking user access: ${e.message}`);
