@@ -8,6 +8,7 @@ import {
   getAccessiblePlexServerIds,
   getAdditionalPlexServer,
   getAllPlexServers,
+  listPlexShareUsers,
   nextPlexServerId,
   pickHomeServer,
 } from '@server/lib/plexServers';
@@ -185,5 +186,105 @@ describe('getAccessiblePlexServerIds', () => {
     getSettings().plexServers[0].ownerUserId = 9999;
     assert.deepEqual(await getAccessiblePlexServerIds(500), [0]);
     assert.deepEqual(await getAccessiblePlexServerIds(502), []);
+  });
+});
+
+describe('listPlexShareUsers', () => {
+  setupTestDb();
+
+  let failOwner = false;
+  let calls: string[] = [];
+
+  const plexUser = (id: string, email: string, machines: string[]) => ({
+    $: { id, title: `T${id}`, username: `u${id}`, email, thumb: `th${id}` },
+    Server: machines.map((m) => ({ $: { machineIdentifier: m } })),
+  });
+
+  const shares: Record<string, ReturnType<typeof plexUser>[]> = {
+    'tok-admin': [
+      plexUser('500', 'a@x.dev', ['P']),
+      plexUser('501', 'b@x.dev', ['P']),
+      plexUser('503', '', ['P']),
+      plexUser('504', 'd@x.dev', ['other']),
+    ],
+    'tok-owner': [
+      plexUser('500', 'a@x.dev', ['S']),
+      plexUser('502', 'c@x.dev', ['S']),
+    ],
+  };
+
+  beforeEach(async () => {
+    failOwner = false;
+    calls = [];
+    const settings = getSettings();
+    settings.plex = { ...settings.plex, machineId: 'P', name: 'Primary' };
+    settings.plexServers = [{ ...makeServer(1), machineId: 'S' }];
+    settings.plexServerSeq = 1;
+
+    const userRepository = getRepository(User);
+    const admin = await userRepository.findOneOrFail({ where: { id: 1 } });
+    admin.plexToken = 'tok-admin';
+    await userRepository.save(admin);
+
+    const owner = await userRepository.save(
+      new User({
+        email: 'owner@seerr.dev',
+        plexId: 900,
+        plexToken: 'tok-owner',
+        avatar: '',
+      })
+    );
+    settings.plexServers[0].ownerUserId = owner.id;
+
+    mock.method(
+      PlexTvAPI.prototype,
+      'getUsers',
+      async function (this: { authToken: string }) {
+        calls.push(this.authToken);
+        if (this.authToken === 'tok-owner' && failOwner) {
+          throw new Error('plex.tv down');
+        }
+        return { MediaContainer: { User: shares[this.authToken] } };
+      }
+    );
+  });
+
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  it('lists a user shared by both owners once with both server ids', async () => {
+    const users = await listPlexShareUsers();
+    assert.deepEqual(
+      users.map((u) => [u.id, u.plexServerIds]),
+      [
+        ['500', [0, 1]],
+        ['501', [0]],
+        ['502', [1]],
+      ]
+    );
+    assert.equal(users[0].email, 'a@x.dev');
+    assert.equal(users[0].thumb, 'th500');
+    assert.deepEqual(calls.sort(), ['tok-admin', 'tok-owner']);
+  });
+
+  it('keeps the other owners when one fails and logs it', async () => {
+    failOwner = true;
+    const warn = mock.method(logger, 'warn', () => logger);
+
+    const users = await listPlexShareUsers();
+
+    assert.deepEqual(
+      users.map((u) => u.id),
+      ['500', '501']
+    );
+    assert.equal(
+      warn.mock.calls.filter(
+        (c) =>
+          ((c.arguments as unknown[])[1] as { label?: string })?.label ===
+          'Plex Servers'
+      ).length,
+      1
+    );
   });
 });

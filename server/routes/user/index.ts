@@ -18,6 +18,7 @@ import type {
   UserWatchDataResponse,
 } from '@server/interfaces/api/userInterfaces';
 import { Permission, hasPermission } from '@server/lib/permissions';
+import { listPlexShareUsers, pickHomeServer } from '@server/lib/plexServers';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
 import { isAuthenticated } from '@server/middleware/auth';
@@ -689,61 +690,48 @@ router.post(
       const userRepository = getRepository(User);
       const body = req.body as { plexIds: string[] } | undefined;
 
-      // taken from auth.ts
-      const mainUser = await userRepository.findOneOrFail({
-        select: { id: true, plexToken: true },
-        where: { id: 1 },
-      });
-      const mainPlexTv = new PlexTvAPI(mainUser.plexToken ?? '');
-
-      const plexUsersResponse = await mainPlexTv.getUsers();
+      const plexUsers = await listPlexShareUsers();
       const createdUsers: User[] = [];
       let refreshedUsers = 0;
-      for (const rawUser of plexUsersResponse.MediaContainer.User) {
-        const account = rawUser.$;
+      for (const account of plexUsers) {
+        const user = await userRepository
+          .createQueryBuilder('user')
+          .where('user.plexId = :id', { id: account.id })
+          .orWhere('user.email = :email', {
+            email: account.email.toLowerCase(),
+          })
+          .getOne();
 
-        if (account.email) {
-          const user = await userRepository
-            .createQueryBuilder('user')
-            .where('user.plexId = :id', { id: account.id })
-            .orWhere('user.email = :email', {
-              email: account.email.toLowerCase(),
-            })
-            .getOne();
+        if (user) {
+          // Update the user's avatar with their Plex thumbnail, in case it changed
+          user.avatar = account.thumb;
+          user.email = account.email;
+          user.plexUsername = account.username;
+          user.plexServerId = pickHomeServer(
+            user.plexServerId,
+            account.plexServerIds
+          );
 
-          if (user) {
-            // Update the user's avatar with their Plex thumbnail, in case it changed
-            user.avatar = account.thumb;
-            user.email = account.email;
-            user.plexUsername = account.username;
-
-            // In case the user was previously a local account
-            if (user.userType === UserType.LOCAL) {
-              user.userType = UserType.PLEX;
-              user.plexId = parseInt(account.id);
-            }
-            await userRepository.save(user);
-            refreshedUsers += 1;
-          } else if (!body || body.plexIds.includes(account.id)) {
-            if (
-              await mainPlexTv.checkUserAccess(
-                parseInt(account.id),
-                settings.plex.machineId ?? ''
-              )
-            ) {
-              const newUser = new User({
-                plexUsername: account.username,
-                email: account.email,
-                permissions: settings.main.defaultPermissions,
-                plexId: parseInt(account.id),
-                plexToken: '',
-                avatar: account.thumb,
-                userType: UserType.PLEX,
-              });
-              await userRepository.save(newUser);
-              createdUsers.push(newUser);
-            }
+          // In case the user was previously a local account
+          if (user.userType === UserType.LOCAL) {
+            user.userType = UserType.PLEX;
+            user.plexId = parseInt(account.id);
           }
+          await userRepository.save(user);
+          refreshedUsers += 1;
+        } else if (!body || body.plexIds.includes(account.id)) {
+          const newUser = new User({
+            plexUsername: account.username,
+            email: account.email,
+            permissions: settings.main.defaultPermissions,
+            plexId: parseInt(account.id),
+            plexToken: '',
+            plexServerId: pickHomeServer(undefined, account.plexServerIds),
+            avatar: account.thumb,
+            userType: UserType.PLEX,
+          });
+          await userRepository.save(newUser);
+          createdUsers.push(newUser);
         }
       }
 

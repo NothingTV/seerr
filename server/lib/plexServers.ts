@@ -59,14 +59,18 @@ export function nextPlexServerId(): number {
   return settings.plexServerSeq;
 }
 
+function loadServerOwner(server: PlexServerInfo): Promise<User | null> {
+  return getRepository(User).findOne({
+    select: { id: true, plexId: true, plexToken: true },
+    where: { id: server.ownerUserId },
+  });
+}
+
 async function hasAccessToServer(
   plexAccountId: number,
   server: PlexServerInfo
 ): Promise<boolean> {
-  const owner = await getRepository(User).findOne({
-    select: { id: true, plexId: true, plexToken: true },
-    where: { id: server.ownerUserId },
-  });
+  const owner = await loadServerOwner(server);
 
   if (owner?.plexId != null && owner.plexId === plexAccountId) {
     return true;
@@ -111,6 +115,76 @@ export async function getAccessiblePlexServerIds(
   }
 
   return accessible;
+}
+
+export interface PlexShareUser {
+  id: string;
+  title: string;
+  username: string;
+  email: string;
+  thumb: string;
+  plexServerIds: number[];
+}
+
+/**
+ * Shares of all server owners, deduplicated by Plex id; only users with an
+ * email and at least one configured server. One getUsers() call per owner;
+ * a failing owner is logged and skipped.
+ */
+export async function listPlexShareUsers(): Promise<PlexShareUser[]> {
+  const byId = new Map<string, PlexShareUser>();
+
+  for (const server of getAllPlexServers()) {
+    try {
+      const owner = await loadServerOwner(server);
+      if (!owner?.plexToken) {
+        continue;
+      }
+
+      const { MediaContainer } = await new PlexTvAPI(
+        owner.plexToken
+      ).getUsers();
+
+      for (const plexUser of MediaContainer.User ?? []) {
+        const { id, title, username, email, thumb } = plexUser.$;
+        if (
+          !email ||
+          !plexUser.Server?.some(
+            (s) => s.$.machineIdentifier === server.machineId
+          )
+        ) {
+          continue;
+        }
+
+        const existing = byId.get(id);
+        if (existing) {
+          if (!existing.plexServerIds.includes(server.id)) {
+            existing.plexServerIds.push(server.id);
+          }
+        } else {
+          byId.set(id, {
+            id,
+            title,
+            username,
+            email,
+            thumb,
+            plexServerIds: [server.id],
+          });
+        }
+      }
+    } catch (e) {
+      logger.warn('Failed to list Plex server shares', {
+        label: 'Plex Servers',
+        serverId: server.id,
+        errorMessage: e.message,
+      });
+    }
+  }
+
+  return [...byId.values()].map((u) => ({
+    ...u,
+    plexServerIds: [...u.plexServerIds].sort((a, b) => a - b),
+  }));
 }
 
 /** Keeps the current home server if still accessible, else the first one. */

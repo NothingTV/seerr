@@ -19,6 +19,8 @@ import type { AvailableCacheIds } from '@server/lib/cache';
 import cacheManager from '@server/lib/cache';
 import ImageProxy from '@server/lib/imageproxy';
 import { Permission } from '@server/lib/permissions';
+import type { PlexShareUser } from '@server/lib/plexServers';
+import { listPlexShareUsers } from '@server/lib/plexServers';
 import { jellyfinFullScanner } from '@server/lib/scanners/jellyfin';
 import { plexFullScanner } from '@server/lib/scanners/plex';
 import type { JobId, Library, MainSettings } from '@server/lib/settings';
@@ -538,22 +540,8 @@ settingsRoutes.get(
     const qb = userRepository.createQueryBuilder('user');
 
     try {
-      const admin = await userRepository.findOneOrFail({
-        select: { id: true, plexToken: true },
-        where: { id: 1 },
-      });
-      const plexApi = new PlexTvAPI(admin.plexToken ?? '');
-      const plexUsers = (await plexApi.getUsers()).MediaContainer.User.map(
-        (user) => user.$
-      ).filter((user) => user.email);
-
-      const unimportedPlexUsers: {
-        id: string;
-        title: string;
-        username: string;
-        email: string;
-        thumb: string;
-      }[] = [];
+      const plexUsers = await listPlexShareUsers();
+      const unimportedPlexUsers: PlexShareUser[] = [];
 
       const plexIds = plexUsers.map((plexUser) => plexUser.id);
       const plexEmails = plexUsers.map((plexUser) =>
@@ -567,23 +555,17 @@ settingsRoutes.get(
         .orWhere('user.email IN (:...plexEmails)', { plexEmails })
         .getMany();
 
-      await Promise.all(
-        plexUsers.map(async (plexUser) => {
-          if (
-            !existingUsers.find(
-              (user) =>
-                user.plexId === parseInt(plexUser.id) ||
-                user.email === plexUser.email.toLowerCase()
-            ) &&
-            (await plexApi.checkUserAccess(
-              parseInt(plexUser.id),
-              getSettings().plex.machineId ?? ''
-            ))
-          ) {
-            unimportedPlexUsers.push(plexUser);
-          }
-        })
-      );
+      for (const plexUser of plexUsers) {
+        if (
+          !existingUsers.find(
+            (user) =>
+              user.plexId === parseInt(plexUser.id) ||
+              user.email === plexUser.email.toLowerCase()
+          )
+        ) {
+          unimportedPlexUsers.push(plexUser);
+        }
+      }
 
       return res.status(200).json(sortBy(unimportedPlexUsers, 'username'));
     } catch (e) {

@@ -2717,6 +2717,11 @@ paths:
                       type: string
                     thumb:
                       type: string
+                    plexServerIds:
+                      type: array
+                      description: IDs of the Plex servers (0 = primary) the user is shared on, ascending
+                      items:
+                        type: integer
   /settings/metadatas:
     get:
       summary: Get Metadata settings
@@ -4419,7 +4424,7 @@ paths:
     post:
       summary: Import all users from Plex
       description: |
-        Fetches and imports users from the Plex server. If a list of Plex IDs is provided in the request body, only the specified users will be imported. Otherwise, all users will be imported.
+        Fetches and imports users from all configured Plex servers. If a list of Plex IDs is provided in the request body, only the specified users will be imported. Otherwise, all users will be imported. New users get the first server they are shared on (`plexServerId`); existing users keep their home server if still shared, otherwise it is updated.
 
         Requires the `MANAGE_USERS` permission.
       tags:

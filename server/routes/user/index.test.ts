@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { before, describe, it } from 'node:test';
+import { afterEach, before, describe, it, mock } from 'node:test';
 
+import PlexTvAPI from '@server/api/plextv';
 import { MediaStatus, MediaType } from '@server/constants/media';
+import { UserType } from '@server/constants/user';
 import { getRepository } from '@server/datasource';
 import Media from '@server/entity/Media';
 import { User } from '@server/entity/User';
@@ -267,6 +269,142 @@ describe('DELETE /user/:id', () => {
     assert.strictEqual(remove.status, 200);
     assert.ok(
       !(await getRepository(User).exists({ where: { id: otherAdmin.id } }))
+    );
+  });
+});
+
+describe('POST /user/import-from-plex', () => {
+  let failOwner = false;
+
+  const plexUser = (id: string, email: string, machine: string) => ({
+    $: { id, title: `T${id}`, username: `u${id}`, email, thumb: `th${id}` },
+    Server: [{ $: { machineIdentifier: machine } }],
+  });
+
+  const shares: Record<string, ReturnType<typeof plexUser>[]> = {
+    'tok-admin': [plexUser('600', 'p@x.dev', 'P')],
+    'tok-owner': [plexUser('601', 's@x.dev', 'S')],
+  };
+
+  async function setup() {
+    failOwner = false;
+    const settings = getSettings();
+    settings.plex = { ...settings.plex, machineId: 'P', name: 'Primary' };
+    settings.plexServers = [
+      {
+        id: 1,
+        name: 'S',
+        machineId: 'S',
+        ip: '127.0.0.1',
+        port: 32400,
+        libraries: [],
+        ownerUserId: 0,
+      },
+    ];
+    settings.plexServerSeq = 1;
+
+    const userRepository = getRepository(User);
+    const admin = await userRepository.findOneOrFail({ where: { id: 1 } });
+    admin.plexToken = 'tok-admin';
+    await userRepository.save(admin);
+    const owner = await userRepository.save(
+      new User({
+        email: 'owner@seerr.dev',
+        plexId: 900,
+        plexToken: 'tok-owner',
+        avatar: '',
+      })
+    );
+    settings.plexServers[0].ownerUserId = owner.id;
+
+    mock.method(
+      PlexTvAPI.prototype,
+      'getUsers',
+      async function (this: { authToken: string }) {
+        if (this.authToken === 'tok-owner' && failOwner) {
+          throw new Error('plex.tv down');
+        }
+        return { MediaContainer: { User: shares[this.authToken] } };
+      }
+    );
+
+    await seedManagerAndAdmin();
+    return loginAs('demo@seerr.dev', 'test1234');
+  }
+
+  afterEach(() => {
+    mock.restoreAll();
+    const settings = getSettings();
+    settings.plexServers = [];
+    settings.plexServerSeq = 0;
+    settings.plex = { ...settings.plex, machineId: '', name: '' };
+  });
+
+  it('creates a user shared only on the additional server with plexServerId 1', async () => {
+    const manager = await setup();
+
+    const res = await manager
+      .post('/user/import-from-plex')
+      .send({ plexIds: ['601'] });
+
+    assert.strictEqual(res.status, 201);
+    const created = await getRepository(User).findOneOrFail({
+      where: { plexId: 601 },
+    });
+    assert.strictEqual(created.plexServerId, 1);
+    assert.ok(!(await getRepository(User).exists({ where: { plexId: 600 } })));
+  });
+
+  it('refreshes the home server of existing users', async () => {
+    const manager = await setup();
+    const userRepository = getRepository(User);
+    await userRepository.save(
+      new User({
+        email: 's@x.dev',
+        plexId: 601,
+        plexServerId: null,
+        userType: UserType.PLEX,
+        avatar: '',
+      })
+    );
+    await userRepository.save(
+      new User({
+        email: 'p@x.dev',
+        plexId: 600,
+        plexServerId: 0,
+        userType: UserType.PLEX,
+        avatar: '',
+      })
+    );
+
+    const res = await manager.post('/user/import-from-plex').send();
+
+    assert.strictEqual(res.status, 201);
+    assert.strictEqual(res.body.refreshedUsers, 2);
+    assert.strictEqual(
+      (await userRepository.findOneOrFail({ where: { plexId: 601 } }))
+        .plexServerId,
+      1
+    );
+    assert.strictEqual(
+      (await userRepository.findOneOrFail({ where: { plexId: 600 } }))
+        .plexServerId,
+      0
+    );
+  });
+
+  it('still imports primary server users when the second owner fails', async () => {
+    const manager = await setup();
+    failOwner = true;
+
+    const res = await manager.post('/user/import-from-plex').send();
+
+    assert.strictEqual(res.status, 201);
+    assert.strictEqual(res.body.createdUsers.length, 1);
+    assert.strictEqual(
+      (await getRepository(User).findOneOrFail({ where: { plexId: 600 } }))
+        .plexServerId,
+      0
     );
   });
 });
