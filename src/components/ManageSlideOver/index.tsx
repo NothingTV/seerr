@@ -73,6 +73,7 @@ const messages = defineMessages('components.ManageSlideOver', {
   markallseasonsavailable: 'Mark All Seasons as Available',
   markallseasons4kavailable: 'Mark All Seasons as Available in 4K',
   opentautulli: 'Open in Tautulli',
+  opentracearr: 'Open in Tracearr',
   plays:
     '<strong>{playCount, number}</strong> {playCount, plural, one {play} other {plays}}',
   pastdays: 'Past {days, number} Days',
@@ -355,18 +356,21 @@ const ManageSlideOver = ({
         {hasPermission(Permission.ADMIN) &&
           (data.mediaInfo?.serviceUrl ||
             data.mediaInfo?.tautulliUrl ||
+            watchData?.tracearrUrl ||
             watchData?.data) && (
             <div>
               <h3 className="mb-2 text-xl font-bold">
                 {intl.formatMessage(messages.manageModalMedia)}
               </h3>
               <div className="space-y-2">
-                {(watchData?.data || data.mediaInfo?.tautulliUrl) && (
+                {(watchData?.data ||
+                  data.mediaInfo?.tautulliUrl ||
+                  watchData?.tracearrUrl) && (
                   <div>
                     {!!watchData?.data && (
                       <div
                         className={`grid grid-cols-1 divide-y divide-gray-700 overflow-hidden border-gray-700 text-sm text-gray-300 shadow ${
-                          data.mediaInfo?.tautulliUrl
+                          data.mediaInfo?.tautulliUrl || watchData?.tracearrUrl
                             ? 'rounded-t-md border-x border-t'
                             : 'rounded-md border'
                         }`}
@@ -452,6 +456,25 @@ const ManageSlideOver = ({
                           <Bars4Icon />
                           <span>
                             {intl.formatMessage(messages.opentautulli)}
+                          </span>
+                        </Button>
+                      </a>
+                    )}
+                    {watchData?.tracearrUrl && (
+                      <a
+                        href={watchData.tracearrUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <Button
+                          buttonType="ghost"
+                          className={`w-full ${
+                            watchData?.data ? 'rounded-t-none' : ''
+                          }`}
+                        >
+                          <Bars4Icon />
+                          <span>
+                            {intl.formatMessage(messages.opentracearr)}
                           </span>
                         </Button>
                       </a>
