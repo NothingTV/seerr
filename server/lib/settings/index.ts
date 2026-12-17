@@ -704,7 +704,7 @@ class Settings {
   }
 
   set tracearr(data: TracearrSettings) {
-    this.data.tracearr = mergeSettings(this.data.tracearr, data);
+    this.data.tracearr = data;
   }
 
   get metadataSettings(): MetadataSettings {

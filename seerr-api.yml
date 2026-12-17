@@ -619,6 +619,17 @@ components:
               type: string
               enum: [tvdb, tmdb]
               example: 'tvdb'
+    TracearrSettings:
+      type: object
+      properties:
+        url:
+          type: string
+          example: 'http://tracearr.example.com'
+        apiKey:
+          type: string
+        externalUrl:
+          type: string
+          example: 'https://tracearr.example.com'
     TautulliSettings:
       type: object
       properties:
@@ -3052,6 +3063,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TautulliSettings'
+  /settings/tracearr:
+    get:
+      summary: Get Tracearr settings
+      description: Retrieves current Tracearr settings.
+      tags:
+        - settings
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TracearrSettings'
+    post:
+      summary: Update Tracearr settings
+      description: Replaces the Tracearr settings. If a URL is given, the connection is tested first and nothing is saved when it fails. An empty URL clears the settings.
+      tags:
+        - settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TracearrSettings'
+      responses:
+        '200':
+          description: 'Values were successfully updated'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TracearrSettings'
+        '400':
+          description: A URL was given without an API key
+        '500':
+          description: Unable to connect to Tracearr
   /settings/radarr:
     get:
       summary: Get Radarr settings
