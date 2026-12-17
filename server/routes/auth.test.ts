@@ -591,6 +591,43 @@ describe('GET /auth/me', () => {
     assert.strictEqual(res.body.displayName, 'admin');
   });
 
+  it('defaults the home plex server of a new user to the primary server', async () => {
+    const user = await getRepository(User).findOneOrFail({
+      where: { email: 'admin@seerr.dev' },
+    });
+
+    assert.strictEqual(user.plexServerId, 0);
+  });
+
+  it('always includes plexServerId, also when it is null', async () => {
+    const agent = await authenticatedAgent('admin@seerr.dev', 'test1234');
+
+    const res = await agent.get('/auth/me');
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.plexServerId, 0);
+
+    const userRepo = getRepository(User);
+    const user = await userRepo.findOneOrFail({
+      where: { email: 'admin@seerr.dev' },
+    });
+    user.plexServerId = null;
+    await userRepo.save(user);
+
+    const nullRes = await agent.get('/auth/me');
+    assert.strictEqual(nullRes.status, 200);
+    assert.ok('plexServerId' in nullRes.body);
+    assert.strictEqual(nullRes.body.plexServerId, null);
+  });
+
+  it('only exposes plexServerId through filter(true)', async () => {
+    const user = await getRepository(User).findOneOrFail({
+      where: { email: 'admin@seerr.dev' },
+    });
+
+    assert.ok(!('plexServerId' in user.filter()));
+    assert.ok('plexServerId' in user.filter(true));
+  });
+
   it('includes userEmailRequired warning when email is required but invalid', async () => {
     const settings = getSettings();
     settings.notifications.agents.email.options.userEmailRequired = true;
