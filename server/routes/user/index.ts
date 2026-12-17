@@ -18,7 +18,11 @@ import type {
   UserWatchDataResponse,
 } from '@server/interfaces/api/userInterfaces';
 import { Permission, hasPermission } from '@server/lib/permissions';
-import { listPlexShareUsers, pickHomeServer } from '@server/lib/plexServers';
+import {
+  getAllPlexServers,
+  listPlexAccounts,
+  pickHomeServer,
+} from '@server/lib/plexServers';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
 import { isAuthenticated } from '@server/middleware/auth';
@@ -690,7 +694,8 @@ router.post(
       const userRepository = getRepository(User);
       const body = req.body as { plexIds: string[] } | undefined;
 
-      const plexUsers = await listPlexShareUsers();
+      const plexUsers = await listPlexAccounts();
+      const configuredServerIds = getAllPlexServers().map((s) => s.id);
       const createdUsers: User[] = [];
       let refreshedUsers = 0;
       for (const account of plexUsers) {
@@ -707,10 +712,17 @@ router.post(
           user.avatar = account.thumb;
           user.email = account.email;
           user.plexUsername = account.username;
-          user.plexServerId = pickHomeServer(
-            user.plexServerId,
-            account.plexServerIds
-          );
+          // Only re-pick a missing or no longer configured home server; a
+          // transient plex.tv failure must not move users around.
+          if (
+            user.plexServerId == null ||
+            !configuredServerIds.includes(user.plexServerId)
+          ) {
+            user.plexServerId = pickHomeServer(
+              undefined,
+              account.plexServerIds
+            );
+          }
 
           // In case the user was previously a local account
           if (user.userType === UserType.LOCAL) {
@@ -719,7 +731,10 @@ router.post(
           }
           await userRepository.save(user);
           refreshedUsers += 1;
-        } else if (!body || body.plexIds.includes(account.id)) {
+        } else if (
+          account.plexServerIds.length > 0 &&
+          (!body || body.plexIds.includes(account.id))
+        ) {
           const newUser = new User({
             plexUsername: account.username,
             email: account.email,

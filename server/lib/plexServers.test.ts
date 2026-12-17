@@ -268,6 +268,40 @@ describe('listPlexShareUsers', () => {
     assert.deepEqual(calls.sort(), ['tok-admin', 'tok-owner']);
   });
 
+  it('counts the owner of a server as shared on it', async () => {
+    const userRepository = getRepository(User);
+    const admin = await userRepository.findOneOrFail({ where: { id: 1 } });
+    admin.plexId = 700;
+    await userRepository.save(admin);
+    // admin is shared on S only; Plex never lists an owner on their own server
+    shares['tok-owner'].push(plexUser('700', 'admin@x.dev', ['S']));
+    try {
+      const users = await listPlexShareUsers();
+      assert.deepEqual(
+        users.find((u) => u.id === '700')?.plexServerIds,
+        [0, 1]
+      );
+    } finally {
+      shares['tok-owner'].pop();
+    }
+  });
+
+  it('logs when a server owner is missing', async () => {
+    getSettings().plexServers[0].ownerUserId = 9999;
+    const warn = mock.method(logger, 'warn', () => logger);
+
+    const users = await listPlexShareUsers();
+
+    assert.deepEqual(
+      users.map((u) => u.id),
+      ['500', '501']
+    );
+    const meta = warn.mock.calls
+      .map((c) => (c.arguments as unknown[])[1] as { serverId?: number })
+      .find((m) => m?.serverId === 1);
+    assert.ok(meta);
+  });
+
   it('keeps the other owners when one fails and logs it', async () => {
     failOwner = true;
     const warn = mock.method(logger, 'warn', () => logger);
@@ -278,13 +312,16 @@ describe('listPlexShareUsers', () => {
       users.map((u) => u.id),
       ['500', '501']
     );
-    assert.equal(
-      warn.mock.calls.filter(
+    const metas = warn.mock.calls
+      .map(
         (c) =>
-          ((c.arguments as unknown[])[1] as { label?: string })?.label ===
-          'Plex Servers'
-      ).length,
-      1
-    );
+          (c.arguments as unknown[])[1] as {
+            label?: string;
+            serverId?: number;
+          }
+      )
+      .filter((meta) => meta?.label === 'Plex Servers');
+    assert.equal(metas.length, 1);
+    assert.equal(metas[0].serverId, 1);
   });
 });

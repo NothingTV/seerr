@@ -127,18 +127,33 @@ export interface PlexShareUser {
 }
 
 /**
- * Shares of all server owners, deduplicated by Plex id; only users with an
- * email and at least one configured server. One getUsers() call per owner;
- * a failing owner is logged and skipped.
+ * All Plex accounts with an email found in the owners' share lists,
+ * deduplicated by Plex id. plexServerIds may be empty (account is shared, but
+ * not on a configured server). One getUsers() call per owner; a failing or
+ * missing owner is logged and skipped.
  */
-export async function listPlexShareUsers(): Promise<PlexShareUser[]> {
+export async function listPlexAccounts(): Promise<PlexShareUser[]> {
   const byId = new Map<string, PlexShareUser>();
+  const ownerPlexIds = new Map<number, number>(); // server id -> owner plexId
+
+  const addServer = (account: PlexShareUser, serverId: number) => {
+    if (!account.plexServerIds.includes(serverId)) {
+      account.plexServerIds.push(serverId);
+    }
+  };
 
   for (const server of getAllPlexServers()) {
     try {
       const owner = await loadServerOwner(server);
       if (!owner?.plexToken) {
+        logger.warn('Plex server owner is missing or has no token', {
+          label: 'Plex Servers',
+          serverId: server.id,
+        });
         continue;
+      }
+      if (owner.plexId != null) {
+        ownerPlexIds.set(server.id, owner.plexId);
       }
 
       const { MediaContainer } = await new PlexTvAPI(
@@ -147,29 +162,21 @@ export async function listPlexShareUsers(): Promise<PlexShareUser[]> {
 
       for (const plexUser of MediaContainer.User ?? []) {
         const { id, title, username, email, thumb } = plexUser.$;
-        if (
-          !email ||
-          !plexUser.Server?.some(
-            (s) => s.$.machineIdentifier === server.machineId
-          )
-        ) {
+        if (!email) {
           continue;
         }
 
-        const existing = byId.get(id);
-        if (existing) {
-          if (!existing.plexServerIds.includes(server.id)) {
-            existing.plexServerIds.push(server.id);
-          }
-        } else {
-          byId.set(id, {
-            id,
-            title,
-            username,
-            email,
-            thumb,
-            plexServerIds: [server.id],
-          });
+        let account = byId.get(id);
+        if (!account) {
+          account = { id, title, username, email, thumb, plexServerIds: [] };
+          byId.set(id, account);
+        }
+        if (
+          plexUser.Server?.some(
+            (s) => s.$.machineIdentifier === server.machineId
+          )
+        ) {
+          addServer(account, server.id);
         }
       }
     } catch (e) {
@@ -181,10 +188,27 @@ export async function listPlexShareUsers(): Promise<PlexShareUser[]> {
     }
   }
 
+  // Plex never lists an account in its own friends list: owners always have
+  // access to their own server (same rule as hasAccessToServer).
+  for (const [serverId, plexId] of ownerPlexIds) {
+    const account = byId.get(String(plexId));
+    if (account) {
+      addServer(account, serverId);
+    }
+  }
+
   return [...byId.values()].map((u) => ({
     ...u,
     plexServerIds: [...u.plexServerIds].sort((a, b) => a - b),
   }));
+}
+
+/**
+ * Shares of all server owners, deduplicated by Plex id; only users with an
+ * email and at least one configured server.
+ */
+export async function listPlexShareUsers(): Promise<PlexShareUser[]> {
+  return (await listPlexAccounts()).filter((u) => u.plexServerIds.length > 0);
 }
 
 /** Keeps the current home server if still accessible, else the first one. */

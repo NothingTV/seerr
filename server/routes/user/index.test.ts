@@ -393,6 +393,72 @@ describe('POST /user/import-from-plex', () => {
     );
   });
 
+  it('keeps a configured home server when its owner fails and re-picks an unconfigured one', async () => {
+    const manager = await setup();
+    failOwner = true;
+    shares['tok-admin'].push(plexUser('603', 'p3@x.dev', 'P'));
+    const userRepository = getRepository(User);
+    await userRepository.save(
+      new User({
+        email: 'p@x.dev',
+        plexId: 600,
+        plexServerId: 1,
+        userType: UserType.PLEX,
+        avatar: '',
+      })
+    );
+    await userRepository.save(
+      new User({
+        email: 'p3@x.dev',
+        plexId: 603,
+        plexServerId: 7,
+        userType: UserType.PLEX,
+        avatar: '',
+      })
+    );
+
+    const res = await manager.post('/user/import-from-plex').send();
+
+    assert.strictEqual(res.status, 201);
+    shares['tok-admin'].pop();
+    const kept = await userRepository.findOneOrFail({ where: { plexId: 600 } });
+    const repicked = await userRepository.findOneOrFail({
+      where: { plexId: 603 },
+    });
+    assert.strictEqual(kept.plexServerId, 1);
+    assert.strictEqual(repicked.plexServerId, 0);
+  });
+
+  it('still refreshes existing users that are not shared on a configured server', async () => {
+    const manager = await setup();
+    shares['tok-admin'].push(plexUser('602', 'x@x.dev', 'elsewhere'));
+    try {
+      const userRepository = getRepository(User);
+      await userRepository.save(
+        new User({
+          email: 'x@x.dev',
+          plexId: 602,
+          plexServerId: null,
+          plexUsername: 'old',
+          userType: UserType.PLEX,
+          avatar: '',
+        })
+      );
+
+      const res = await manager.post('/user/import-from-plex').send();
+
+      assert.strictEqual(res.status, 201);
+      const refreshed = await userRepository.findOneOrFail({
+        where: { plexId: 602 },
+      });
+      assert.strictEqual(refreshed.plexUsername, 'u602');
+      assert.strictEqual(refreshed.plexServerId, null);
+      assert.strictEqual(res.body.createdUsers.length, 2);
+    } finally {
+      shares['tok-admin'].pop();
+    }
+  });
+
   it('still imports primary server users when the second owner fails', async () => {
     const manager = await setup();
     failOwner = true;
