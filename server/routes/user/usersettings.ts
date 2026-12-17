@@ -14,7 +14,9 @@ import type {
 import { Permission } from '@server/lib/permissions';
 import {
   PRIMARY_PLEX_SERVER_ID,
+  getAccessiblePlexServerIds,
   getAdditionalPlexServer,
+  pickHomeServer,
 } from '@server/lib/plexServers';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
@@ -339,6 +341,16 @@ userSettingsRoutes.post<{ authToken: string }>(
     user.plexToken = account.authToken;
     await userRepository.save(user);
 
+    // After saving, so an owner linking their own account counts as owner.
+    const accessible = await getAccessiblePlexServerIds(account.id);
+    if (accessible.length > 0) {
+      user.plexServerId = pickHomeServer(user.plexServerId, accessible);
+      await userRepository.update(
+        { id: user.id },
+        { plexServerId: user.plexServerId }
+      );
+    }
+
     return res.status(204).send();
   }
 );
@@ -378,6 +390,15 @@ userSettingsRoutes.delete<{ id: string }>(
       if (!canModifyUser(user, req.user)) {
         return res.status(403).json({
           message: "You do not have permission to modify this user's settings.",
+        });
+      }
+
+      if (
+        settings.plexServers.some((server) => server.ownerUserId === user.id)
+      ) {
+        return res.status(400).json({
+          message:
+            'This user owns an additional Plex server. Remove the server first.',
         });
       }
 
