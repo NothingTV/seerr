@@ -459,6 +459,19 @@ describe('POST /user/import-from-plex', () => {
     }
   });
 
+  it('answers 500 when the only server cannot be listed', async () => {
+    const manager = await setup();
+    getSettings().plexServers = [];
+    mock.restoreAll();
+    mock.method(PlexTvAPI.prototype, 'getUsers', async () => {
+      throw new Error('token expired');
+    });
+
+    const res = await manager.post('/user/import-from-plex').send();
+
+    assert.strictEqual(res.status, 500);
+  });
+
   it('still imports primary server users when the second owner fails', async () => {
     const manager = await setup();
     failOwner = true;

@@ -165,11 +165,15 @@ export interface PlexShareUser {
  * All Plex accounts with an email found in the owners' share lists,
  * deduplicated by Plex id. plexServerIds may be empty (account is shared, but
  * not on a configured server). One getUsers() call per owner; a failing or
- * missing owner is logged and skipped.
+ * missing owner is logged and skipped. Throws when servers are configured but
+ * none of them could be listed.
  */
 export async function listPlexAccounts(): Promise<PlexShareUser[]> {
   const byId = new Map<string, PlexShareUser>();
   const ownerPlexIds = new Map<number, number>(); // server id -> owner plexId
+  const servers = getAllPlexServers();
+  let listedServers = 0;
+  let lastError: Error | undefined;
 
   const addServer = (account: PlexShareUser, serverId: number) => {
     if (!account.plexServerIds.includes(serverId)) {
@@ -177,7 +181,7 @@ export async function listPlexAccounts(): Promise<PlexShareUser[]> {
     }
   };
 
-  for (const server of getAllPlexServers()) {
+  for (const server of servers) {
     try {
       const owner = await loadServerOwner(server);
       if (!owner?.plexToken) {
@@ -185,6 +189,9 @@ export async function listPlexAccounts(): Promise<PlexShareUser[]> {
           label: 'Plex Servers',
           serverId: server.id,
         });
+        lastError = new Error(
+          `Owner of Plex server ${server.id} is missing or has no token`
+        );
         continue;
       }
       if (owner.plexId != null) {
@@ -214,13 +221,21 @@ export async function listPlexAccounts(): Promise<PlexShareUser[]> {
           addServer(account, server.id);
         }
       }
+      listedServers += 1;
     } catch (e) {
       logger.warn('Failed to list Plex server shares', {
         label: 'Plex Servers',
         serverId: server.id,
         errorMessage: e.message,
       });
+      lastError = e;
     }
+  }
+
+  // Partial failure stays non-blocking; total failure is an error, as it was
+  // before additional servers existed.
+  if (servers.length > 0 && listedServers === 0) {
+    throw lastError ?? new Error('No Plex server could be listed');
   }
 
   // Plex never lists an account in its own friends list: owners always have

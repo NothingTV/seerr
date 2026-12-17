@@ -324,4 +324,33 @@ describe('listPlexShareUsers', () => {
     assert.equal(metas.length, 1);
     assert.equal(metas[0].serverId, 1);
   });
+
+  it('throws when the only configured server cannot be listed', async () => {
+    getSettings().plexServers = [];
+    mock.method(PlexTvAPI.prototype, 'getUsers', async () => {
+      throw new Error('token expired');
+    });
+    mock.method(logger, 'warn', () => logger);
+
+    await assert.rejects(listPlexShareUsers(), /token expired/);
+  });
+
+  it('throws when no configured server can be listed', async () => {
+    failOwner = true;
+    const userRepository = getRepository(User);
+    const admin = await userRepository.findOneOrFail({ where: { id: 1 } });
+    admin.plexToken = null;
+    await userRepository.save(admin);
+    mock.method(logger, 'warn', () => logger);
+
+    await assert.rejects(listPlexShareUsers());
+  });
+
+  it('returns an empty list without configured servers', async () => {
+    const settings = getSettings();
+    settings.plex = { ...settings.plex, machineId: '' };
+    settings.plexServers = [];
+
+    assert.deepEqual(await listPlexShareUsers(), []);
+  });
 });
