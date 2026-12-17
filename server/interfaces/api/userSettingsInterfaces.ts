@@ -17,6 +17,7 @@ export interface UserSettingsGeneralResponse {
   globalTvQuotaDays?: number;
   watchlistSyncMovies?: boolean;
   watchlistSyncTv?: boolean;
+  plexServerId?: number | null;
 }
 
 export type NotificationAgentTypes = Record<NotificationAgentKey, number>;

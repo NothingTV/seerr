@@ -5,6 +5,9 @@ import PageTitle from '@app/components/Common/PageTitle';
 import LanguageSelector from '@app/components/LanguageSelector';
 import QuotaSelector from '@app/components/QuotaSelector';
 import RegionSelector from '@app/components/RegionSelector';
+import plexServerLabel, {
+  primaryPlexServerLabel,
+} from '@app/components/Settings/SettingsPlexServers/plexServerLabel';
 import { availableLanguages } from '@app/context/LanguageContext';
 import useLocale from '@app/hooks/useLocale';
 import useSettings from '@app/hooks/useSettings';
@@ -17,6 +20,7 @@ import { ArrowDownOnSquareIcon } from '@heroicons/react/24/outline';
 import { ApiErrorCode } from '@server/constants/error';
 import { ServerType } from '@server/constants/server';
 import type { UserSettingsGeneralResponse } from '@server/interfaces/api/userSettingsInterfaces';
+import type { AdditionalPlexServer, PlexSettings } from '@server/lib/settings';
 import type { AvailableLocale } from '@server/types/languages';
 import axios from 'axios';
 import { Field, Form, Formik } from 'formik';
@@ -68,6 +72,9 @@ const messages = defineMessages(
     plexwatchlistsyncmoviestip:
       'Automatically request movies on your <PlexWatchlistSupportLink>Plex Watchlist</PlexWatchlistSupportLink>',
     plexwatchlistsyncseries: 'Auto-Request Series',
+    plexServer: 'Plex Server',
+    plexServerTip: "The Plex server this user's links point to",
+    plexServerNone: 'None',
     plexwatchlistsyncseriestip:
       'Automatically request series on your <PlexWatchlistSupportLink>Plex Watchlist</PlexWatchlistSupportLink>',
   }
@@ -96,6 +103,20 @@ const UserGeneralSettings = () => {
   } = useSWR<UserSettingsGeneralResponse>(
     user ? `/api/v1/user/${user?.id}/settings/main` : null
   );
+
+  // Admin-only endpoints: only request them when they can be shown.
+  const canManagePlexServer =
+    currentHasPermission(Permission.ADMIN) && user?.userType === UserType.PLEX;
+  const { data: plexServers } = useSWR<AdditionalPlexServer[]>(
+    canManagePlexServer ? '/api/v1/settings/plex/servers' : null
+  );
+  const { data: primaryPlex } = useSWR<PlexSettings>(
+    canManagePlexServer ? '/api/v1/settings/plex' : null
+  );
+  const showPlexServerSelect =
+    canManagePlexServer &&
+    !!plexServers?.length &&
+    data?.plexServerId !== undefined;
 
   const UserGeneralSettingsSchema = Yup.object().shape({
     email:
@@ -162,6 +183,7 @@ const UserGeneralSettings = () => {
           tvQuotaDays: data?.tvQuotaDays,
           watchlistSyncMovies: data?.watchlistSyncMovies,
           watchlistSyncTv: data?.watchlistSyncTv,
+          plexServerId: data?.plexServerId,
         }}
         validationSchema={UserGeneralSettingsSchema}
         enableReinitialize
@@ -183,6 +205,11 @@ const UserGeneralSettings = () => {
               tvQuotaDays: tvQuotaEnabled ? values.tvQuotaDays : null,
               watchlistSyncMovies: values.watchlistSyncMovies,
               watchlistSyncTv: values.watchlistSyncTv,
+              // null must reach the server ("no home server"); undefined
+              // is dropped from the JSON body ("do not change").
+              plexServerId: showPlexServerSelect
+                ? values.plexServerId
+                : undefined,
             });
 
             if (currentUser?.id === user?.id && setLocale) {
@@ -419,6 +446,49 @@ const UserGeneralSettings = () => {
                   </div>
                 </div>
               </div>
+              {showPlexServerSelect && (
+                <div className="form-row">
+                  <label htmlFor="plexServerId" className="text-label">
+                    <span>{intl.formatMessage(messages.plexServer)}</span>
+                    <span className="label-tip">
+                      {intl.formatMessage(messages.plexServerTip)}
+                    </span>
+                  </label>
+                  <div className="form-input-area">
+                    <div className="form-input-field">
+                      <select
+                        id="plexServerId"
+                        name="plexServerId"
+                        value={
+                          values.plexServerId == null
+                            ? ''
+                            : String(values.plexServerId)
+                        }
+                        onChange={(e) =>
+                          setFieldValue(
+                            'plexServerId',
+                            e.target.value === ''
+                              ? null
+                              : Number(e.target.value)
+                          )
+                        }
+                      >
+                        <option value="">
+                          {intl.formatMessage(messages.plexServerNone)}
+                        </option>
+                        <option value="0">
+                          {primaryPlexServerLabel(intl, primaryPlex?.name)}
+                        </option>
+                        {plexServers?.map((server) => (
+                          <option key={server.id} value={String(server.id)}>
+                            {plexServerLabel(intl, server)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
               {currentHasPermission(Permission.MANAGE_USERS) &&
                 !hasPermission(Permission.MANAGE_USERS) && (
                   <>

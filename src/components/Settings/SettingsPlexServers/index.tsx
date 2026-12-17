@@ -5,6 +5,7 @@ import LoadingSpinner from '@app/components/Common/LoadingSpinner';
 import Modal from '@app/components/Common/Modal';
 import LibraryItem from '@app/components/Settings/LibraryItem';
 import PlexServerModal from '@app/components/Settings/SettingsPlexServers/PlexServerModal';
+import plexServerLabel from '@app/components/Settings/SettingsPlexServers/plexServerLabel';
 import useToasts from '@app/hooks/useToasts';
 import defineMessages from '@app/utils/defineMessages';
 import { Transition } from '@headlessui/react';
@@ -26,7 +27,6 @@ const messages = defineMessages('components.Settings.SettingsPlexServers', {
     'Plex servers owned by other Plex accounts. Seerr scans their enabled libraries alongside your main server and links users to the server they have access to.',
   addServer: 'Add Server',
   noServers: 'No additional Plex servers have been added.',
-  unnamedServer: 'Unnamed server ({address})',
   owner: 'Owner: {name}',
   ownerMissing:
     'The owner of this server no longer exists. Scanning and library sync are not possible until the server is removed or re-added.',
@@ -70,10 +70,7 @@ const SettingsPlexServers = () => {
   const [busyServerIds, setBusyServerIds] = useState<number[]>([]);
 
   const serverLabel = (server: AdditionalPlexServer) =>
-    server.name ||
-    intl.formatMessage(messages.unnamedServer, {
-      address: `${server.ip}:${server.port}`,
-    });
+    plexServerLabel(intl, server);
 
   const setBusy = (id: number, busy: boolean) =>
     setBusyServerIds((ids) =>

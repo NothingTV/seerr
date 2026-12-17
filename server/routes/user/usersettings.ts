@@ -12,6 +12,10 @@ import type {
   UserSettingsNotificationsResponse,
 } from '@server/interfaces/api/userSettingsInterfaces';
 import { Permission } from '@server/lib/permissions';
+import {
+  PRIMARY_PLEX_SERVER_ID,
+  getAdditionalPlexServer,
+} from '@server/lib/plexServers';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
 import { isAuthenticated } from '@server/middleware/auth';
@@ -64,6 +68,7 @@ userSettingsRoutes.get<{ id: string }, UserSettingsGeneralResponse>(
         globalTvQuotaLimit: defaultQuotas.tv.quotaLimit,
         watchlistSyncMovies: user.settings?.watchlistSyncMovies,
         watchlistSyncTv: user.settings?.watchlistSyncTv,
+        plexServerId: user.plexServerId,
       });
     } catch (e) {
       next({ status: 500, message: e.message });
@@ -100,6 +105,26 @@ userSettingsRoutes.post<
         status: 403,
         message: "You do not have permission to modify this user's settings.",
       });
+    }
+
+    // Only admins may change the home Plex server; an absent field means
+    // "do not change", an explicit null means "no home server".
+    if (
+      req.user?.hasPermission(Permission.ADMIN) &&
+      req.body.plexServerId !== undefined
+    ) {
+      const { plexServerId } = req.body;
+      if (
+        plexServerId !== null &&
+        plexServerId !== PRIMARY_PLEX_SERVER_ID &&
+        !(
+          Number.isInteger(plexServerId) &&
+          getAdditionalPlexServer(plexServerId)
+        )
+      ) {
+        return next({ status: 400, message: 'Invalid Plex server.' });
+      }
+      user.plexServerId = plexServerId;
     }
 
     const oldEmail = user.email;
@@ -157,6 +182,7 @@ userSettingsRoutes.post<
       watchlistSyncMovies: savedUser.settings?.watchlistSyncMovies,
       watchlistSyncTv: savedUser.settings?.watchlistSyncTv,
       email: savedUser.email,
+      plexServerId: savedUser.plexServerId,
     });
   } catch (e) {
     if (e.errorCode) {

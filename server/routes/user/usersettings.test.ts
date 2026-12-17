@@ -295,3 +295,95 @@ describe('POST /user/:id/settings/password', () => {
     assert.ok(await user.passwordMatch('reset12345'));
   });
 });
+
+describe('plexServerId in /user/:id/settings/main', () => {
+  const baseBody = { username: 'demo', email: 'demo@seerr.dev' };
+
+  beforeEach(() => {
+    const settings = getSettings();
+    settings.plexServers = [
+      {
+        id: 1,
+        name: 'Second',
+        machineId: 'machine-2',
+        ip: '127.0.0.1',
+        port: 32400,
+        libraries: [],
+        ownerUserId: 1,
+      },
+    ];
+  });
+
+  async function demoUserId() {
+    const user = await getRepository(User).findOneOrFail({
+      where: { email: 'demo@seerr.dev' },
+    });
+    return user.id;
+  }
+
+  async function storedServerId(id: number) {
+    const user = await getRepository(User).findOneOrFail({ where: { id } });
+    return user.plexServerId;
+  }
+
+  it('lets an admin set an existing additional server', async () => {
+    const id = await demoUserId();
+    const { agent } = await loginAs('admin@seerr.dev', 'test1234');
+
+    const res = await agent
+      .post(`/user/${id}/settings/main`)
+      .send({ ...baseBody, plexServerId: 1 });
+    const get = await agent.get(`/user/${id}/settings/main`);
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(await storedServerId(id), 1);
+    assert.strictEqual(get.body.plexServerId, 1);
+  });
+
+  it('lets an admin clear the home server with null', async () => {
+    const id = await demoUserId();
+    const { agent } = await loginAs('admin@seerr.dev', 'test1234');
+
+    const res = await agent
+      .post(`/user/${id}/settings/main`)
+      .send({ ...baseBody, plexServerId: null });
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(await storedServerId(id), null);
+  });
+
+  it('rejects an unknown server id', async () => {
+    const id = await demoUserId();
+    const { agent } = await loginAs('admin@seerr.dev', 'test1234');
+
+    const res = await agent
+      .post(`/user/${id}/settings/main`)
+      .send({ ...baseBody, plexServerId: 5 });
+
+    assert.strictEqual(res.status, 400);
+    assert.strictEqual(await storedServerId(id), 0);
+  });
+
+  it('ignores plexServerId from a non-admin', async () => {
+    const id = await demoUserId();
+    const { agent } = await loginAs('demo@seerr.dev', 'test1234');
+
+    const res = await agent
+      .post(`/user/${id}/settings/main`)
+      .send({ ...baseBody, plexServerId: 1 });
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(await storedServerId(id), 0);
+  });
+
+  it('keeps the value when the body has no plexServerId', async () => {
+    const id = await demoUserId();
+    await getRepository(User).update({ id }, { plexServerId: 1 });
+    const { agent } = await loginAs('admin@seerr.dev', 'test1234');
+
+    const res = await agent.post(`/user/${id}/settings/main`).send(baseBody);
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(await storedServerId(id), 1);
+  });
+});

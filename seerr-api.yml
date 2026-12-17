@@ -208,6 +208,11 @@ components:
           nullable: true
           description: 'Time period in days for TV quota'
           example: 14
+        plexServerId:
+          type: integer
+          nullable: true
+          example: 0
+          description: Home Plex server of the user. `0` is the primary server, a positive number is the ID of an additional server, `null` means no home server. Only applied on update if the caller is an admin and the field is present; must be `null`, `0` or the ID of an existing additional server (otherwise `400`).
         globalMovieQuotaDays:
           type: number
           nullable: true
