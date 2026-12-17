@@ -428,6 +428,25 @@ describe('getUserWatchData', () => {
     );
   });
 
+  it('fills up to 20 with later titles when earlier ones are unknown to seerr', async () => {
+    configure();
+    const history: TracearrHistoryRecord[] = [];
+    for (let i = 1; i <= 25; i++) {
+      if (i > 3) {
+        await saveMedia(MediaType.MOVIE, i);
+      }
+      history.push(movie(i));
+    }
+    mockClient(history);
+
+    const result = await getUserWatchData(owner);
+
+    assert.deepEqual(
+      result.recentlyWatched.map((media) => media.tmdbId),
+      Array.from({ length: 20 }, (_, i) => i + 4)
+    );
+  });
+
   it('skips records without ids', async () => {
     configure();
     const m = await saveMedia(MediaType.MOVIE, 200);

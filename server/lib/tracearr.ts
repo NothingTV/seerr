@@ -151,10 +151,6 @@ export async function getUserWatchData(
   const seen = new Set<string>();
 
   for (const record of history) {
-    if (keys.length >= RECENTLY_WATCHED_LIMIT) {
-      break;
-    }
-
     let tmdbId: number | null = null;
     let mediaType: MediaType;
     if (record.media_type === 'movie') {
@@ -192,7 +188,7 @@ export async function getUserWatchData(
   });
 
   return {
-    recentlyWatched,
+    recentlyWatched: recentlyWatched.slice(0, RECENTLY_WATCHED_LIMIT),
     playCount: stats?.windows.all_time.plays ?? 0,
   };
 }
