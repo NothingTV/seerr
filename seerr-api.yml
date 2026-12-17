@@ -126,6 +126,12 @@ components:
         plexToken:
           type: string
           readOnly: true
+        plexServerId:
+          type: integer
+          nullable: true
+          example: 0
+          description: Home Plex server of the user. `0` is the primary server, a positive number is an additional server, `null` means no home server. Only returned by `/auth/me`.
+          readOnly: true
         jellyfinAuthToken:
           type: string
           readOnly: true

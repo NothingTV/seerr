@@ -619,6 +619,21 @@ describe('GET /auth/me', () => {
     assert.strictEqual(nullRes.body.plexServerId, null);
   });
 
+  it('reports a positive additional server id in /auth/me', async () => {
+    const userRepo = getRepository(User);
+    const user = await userRepo.findOneOrFail({
+      where: { email: 'admin@seerr.dev' },
+    });
+    user.plexServerId = 1;
+    await userRepo.save(user);
+    const agent = await authenticatedAgent('admin@seerr.dev', 'test1234');
+
+    const res = await agent.get('/auth/me');
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.plexServerId, 1);
+  });
+
   it('only exposes plexServerId through filter(true)', async () => {
     const user = await getRepository(User).findOneOrFail({
       where: { email: 'admin@seerr.dev' },
