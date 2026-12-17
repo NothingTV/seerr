@@ -1092,4 +1092,125 @@ describe('POST /auth/plex', () => {
       0
     );
   });
+
+  async function existingGuest(plexServerId: number | null) {
+    return getRepository(User).save(
+      new User({
+        email: account.email,
+        plexId: account.id,
+        plexToken: 'old',
+        avatar: '',
+        userType: UserType.PLEX,
+        plexServerId,
+      })
+    );
+  }
+
+  it('keeps the current home server while it is still accessible', async () => {
+    getSettings().plexServers[0].ownerUserId = (
+      await getRepository(User).findOneOrFail({ where: { plexId: 900 } })
+    ).id;
+    // shared on S only in the mock; make the guest also reach primary
+    mock.method(
+      PlexTvAPI.prototype,
+      'getUsers',
+      async function (this: { authToken: string }) {
+        return {
+          MediaContainer: {
+            User: [
+              {
+                $: { id: '700' },
+                Server: [
+                  { $: { machineIdentifier: 'P' } },
+                  { $: { machineIdentifier: 'S' } },
+                ],
+              },
+            ],
+          },
+        };
+      }
+    );
+    await existingGuest(1);
+
+    const res = await request(app)
+      .post('/auth/plex')
+      .send({ authToken: 'guest-token' });
+
+    assert.strictEqual(res.status, 200);
+    const user = await getRepository(User).findOneOrFail({
+      where: { plexId: 700 },
+    });
+    assert.strictEqual(user.plexServerId, 1);
+  });
+
+  it('resets a home server that is no longer accessible', async () => {
+    await existingGuest(2);
+
+    const res = await request(app)
+      .post('/auth/plex')
+      .send({ authToken: 'guest-token' });
+
+    assert.strictEqual(res.status, 200);
+    const user = await getRepository(User).findOneOrFail({
+      where: { plexId: 700 },
+    });
+    assert.strictEqual(user.plexServerId, 1);
+  });
+
+  it('keeps the home server of the main account on login', async () => {
+    const userRepository = getRepository(User);
+    const admin = await userRepository.findOneOrFail({ where: { id: 1 } });
+    admin.plexServerId = 1;
+    await userRepository.save(admin);
+    getSettings().plexServers[0].ownerUserId = 1;
+    account = { id: admin.plexId as number, email: admin.email, username: 'a' };
+
+    const res = await request(app)
+      .post('/auth/plex')
+      .send({ authToken: 'guest-token' });
+
+    assert.strictEqual(res.status, 200);
+    const reloaded = await userRepository.findOneOrFail({ where: { id: 1 } });
+    assert.strictEqual(reloaded.plexServerId, 1);
+  });
+
+  it('still logs in a primary server user when an additional owner fails', async () => {
+    mock.restoreAll();
+    mock.method(PlexTvAPI.prototype, 'getUser', async () => ({
+      ...account,
+      authToken: 'guest-token',
+      thumb: '',
+    }));
+    mock.method(
+      PlexTvAPI.prototype,
+      'getUsers',
+      async function (this: { authToken: string }) {
+        if (this.authToken === 'tok-owner') throw new Error('plex.tv down');
+        return {
+          MediaContainer: {
+            User: [
+              {
+                $: { id: '700' },
+                Server: [{ $: { machineIdentifier: 'P' } }],
+              },
+            ],
+          },
+        };
+      }
+    );
+    const userRepository = getRepository(User);
+    const admin = await userRepository.findOneOrFail({ where: { id: 1 } });
+    admin.plexToken = 'tok-admin';
+    await userRepository.save(admin);
+
+    const res = await request(app)
+      .post('/auth/plex')
+      .send({ authToken: 'guest-token' });
+
+    assert.strictEqual(res.status, 200);
+    const user = await userRepository.findOneOrFail({
+      where: { plexId: 700 },
+    });
+    assert.strictEqual(user.plexServerId, 0);
+  });
 });

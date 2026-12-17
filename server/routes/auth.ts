@@ -140,13 +140,20 @@ authRoutes.post('/plex', async (req, res, next) => {
         });
       }
 
+      const isMainAccount = account.id === mainUser.plexId;
       const isLegacyMainMatch =
-        account.id === mainUser.plexId ||
-        (account.email === mainUser.email && !mainUser.plexId);
-      // Primary server only; the legacy match always keeps its old behaviour
-      const accessible = isLegacyMainMatch
-        ? [0]
-        : await getAccessiblePlexServerIds(account.id);
+        isMainAccount || (account.email === mainUser.email && !mainUser.plexId);
+      // The main account must never depend on plex.tv to log in; it falls
+      // back to the primary server when nothing could be computed.
+      let accessible: number[];
+      if (isLegacyMainMatch && !isMainAccount) {
+        accessible = [0];
+      } else {
+        accessible = await getAccessiblePlexServerIds(account.id);
+        if (isLegacyMainMatch && accessible.length === 0) {
+          accessible = [0];
+        }
+      }
 
       if (isLegacyMainMatch || accessible.length > 0) {
         if (user) {

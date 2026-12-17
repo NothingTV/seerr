@@ -76,9 +76,14 @@ async function hasAccessToServer(
     return false;
   }
 
-  return new PlexTvAPI(owner.plexToken).checkUserAccess(
-    plexAccountId,
-    server.machineId
+  // Errors (bad token, plex.tv down) propagate to the caller's try/catch.
+  const { MediaContainer } = await new PlexTvAPI(owner.plexToken).getUsers();
+  const sharedUser = (MediaContainer.User ?? []).find(
+    (u) => parseInt(u.$.id) === plexAccountId
+  );
+
+  return !!sharedUser?.Server?.some(
+    (s) => s.$.machineIdentifier === server.machineId
   );
 }
 

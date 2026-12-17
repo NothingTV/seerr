@@ -13,6 +13,7 @@ import {
 } from '@server/lib/plexServers';
 import type { AdditionalPlexServer } from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
+import logger from '@server/logger';
 import { setupTestDb } from '@server/test/db';
 
 const makeServer = (id: number): AdditionalPlexServer => ({
@@ -165,6 +166,19 @@ describe('getAccessiblePlexServerIds', () => {
     failOwner = true;
     assert.deepEqual(await getAccessiblePlexServerIds(501), [0]);
     assert.deepEqual(await getAccessiblePlexServerIds(500), [0]);
+  });
+
+  it('logs a warning with label Plex Servers when a server check throws', async () => {
+    failOwner = true;
+    const warn = mock.method(logger, 'warn', () => logger);
+
+    assert.deepEqual(await getAccessiblePlexServerIds(501), [0]);
+
+    const metas = warn.mock.calls
+      .map((c) => (c.arguments as unknown[])[1] as { label?: string })
+      .filter((meta) => meta?.label === 'Plex Servers');
+    assert.equal(metas.length, 1);
+    assert.equal((metas[0] as { serverId?: number }).serverId, 1);
   });
 
   it('does not throw when the owner user does not exist', async () => {
