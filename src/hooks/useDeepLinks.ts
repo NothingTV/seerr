@@ -1,9 +1,9 @@
 import useSettings from '@app/hooks/useSettings';
 import { useUser } from '@app/hooks/useUser';
 import type { PlexUrlSet } from '@app/utils/plexServerUrls';
-import { selectPlexUrls } from '@app/utils/plexServerUrls';
+import { resolveDeepLinks } from '@app/utils/plexServerUrls';
 import { MediaServerType } from '@server/constants/server';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 interface useDeepLinksProps {
   mediaUrl?: string;
@@ -20,44 +20,46 @@ const useDeepLinks = ({
   iOSPlexUrl4k,
   plexServerUrls,
 }: useDeepLinksProps) => {
-  const [returnedMediaUrl, setReturnedMediaUrl] = useState(mediaUrl);
-  const [returnedMediaUrl4k, setReturnedMediaUrl4k] = useState(mediaUrl4k);
+  const [isIOS, setIsIOS] = useState(false);
   const settings = useSettings();
   const { user } = useUser();
-  const plexServerId = user?.plexServerId;
+  const isPlex =
+    settings.currentSettings.mediaServerType === MediaServerType.PLEX;
 
+  // navigator is browser-only, so detect iOS after hydration
   useEffect(() => {
-    const isPlex =
-      settings.currentSettings.mediaServerType === MediaServerType.PLEX;
-    const urls = isPlex
-      ? selectPlexUrls(
-          { mediaUrl, mediaUrl4k, iOSPlexUrl, iOSPlexUrl4k, plexServerUrls },
-          plexServerId
-        )
-      : { mediaUrl, mediaUrl4k, iOSPlexUrl, iOSPlexUrl4k };
+    setIsIOS(
+      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.userAgent.includes('Mac') && navigator.maxTouchPoints > 1)
+    );
+  }, []);
 
-    if (
-      isPlex &&
-      (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
-        (navigator.userAgent.includes('Mac') && navigator.maxTouchPoints > 1))
-    ) {
-      setReturnedMediaUrl(urls.iOSPlexUrl);
-      setReturnedMediaUrl4k(urls.iOSPlexUrl4k);
-    } else {
-      setReturnedMediaUrl(urls.mediaUrl);
-      setReturnedMediaUrl4k(urls.mediaUrl4k);
-    }
-  }, [
-    iOSPlexUrl,
-    iOSPlexUrl4k,
-    mediaUrl,
-    mediaUrl4k,
-    plexServerId,
-    plexServerUrls,
-    settings.currentSettings.mediaServerType,
-  ]);
-
-  return { mediaUrl: returnedMediaUrl, mediaUrl4k: returnedMediaUrl4k };
+  return useMemo(
+    () =>
+      resolveDeepLinks({
+        media: {
+          mediaUrl,
+          mediaUrl4k,
+          iOSPlexUrl,
+          iOSPlexUrl4k,
+          plexServerUrls,
+        },
+        isPlex,
+        userLoaded: !!user,
+        plexServerId: user?.plexServerId,
+        isIOS,
+      }),
+    [
+      iOSPlexUrl,
+      iOSPlexUrl4k,
+      mediaUrl,
+      mediaUrl4k,
+      plexServerUrls,
+      isPlex,
+      user,
+      isIOS,
+    ]
+  );
 };
 
 export default useDeepLinks;
