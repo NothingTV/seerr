@@ -48,6 +48,7 @@ export class User {
     'jellyfinDeviceId',
     'jellyfinAuthToken',
     'plexToken',
+    'plexServerId',
     'settings',
   ];
   static readonly hiddenSettingsFields: string[] = [
@@ -107,6 +108,9 @@ export class User {
 
   @Column({ type: 'varchar', nullable: true, select: false })
   public plexToken?: string | null;
+
+  @Column({ type: 'integer', nullable: true, default: 0 })
+  public plexServerId?: number | null;
 
   @Column({ type: 'integer', default: 0 })
   public permissions = 0;

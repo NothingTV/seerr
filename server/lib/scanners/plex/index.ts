@@ -18,7 +18,7 @@ import type {
   StatusBase,
 } from '@server/lib/scanners/baseScanner';
 import BaseScanner from '@server/lib/scanners/baseScanner';
-import type { Library } from '@server/lib/settings';
+import type { Library, PlexSettings } from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
 import { uniqWith } from 'lodash';
 
@@ -41,17 +41,26 @@ type SyncStatus = StatusBase & {
   libraries: Library[];
 };
 
-class PlexScanner
+export interface PlexScanSource {
+  plexToken?: string | null;
+  /** Falls back to settings.plex when omitted. */
+  plexSettings?: PlexSettings;
+  libraries: Library[];
+  /** Request timeout in ms; none when omitted. */
+  timeout?: number;
+}
+
+export class PlexScanner
   extends BaseScanner<PlexLibraryItem>
   implements RunnableScanner<SyncStatus>
 {
   private plexClient: PlexAPI;
   private libraries: Library[];
   private currentLibrary: Library;
-  private isRecentOnly = false;
+  protected isRecentOnly: boolean;
 
-  public constructor(isRecentOnly = false) {
-    super('Plex Scan', { bundleSize: 50 });
+  public constructor(isRecentOnly = false, scannerName = 'Plex Scan') {
+    super(scannerName, { bundleSize: 50 });
     this.isRecentOnly = isRecentOnly;
   }
 
@@ -65,25 +74,65 @@ class PlexScanner
     };
   }
 
-  public async run(): Promise<void> {
+  /** Where to scan; null skips the scan (the implementation logs why). */
+  protected async getScanSource(): Promise<PlexScanSource | null> {
+    const userRepository = getRepository(User);
+    const admin = await userRepository.findOne({
+      select: { id: true, plexToken: true },
+      where: { id: 1 },
+    });
+
+    if (!admin) {
+      this.log('No admin configured. Plex scan skipped.', 'warn');
+      return null;
+    }
+
+    return {
+      plexToken: admin.plexToken,
+      libraries: getSettings().plex.libraries.filter(
+        (library) => library.enabled
+      ),
+    };
+  }
+
+  protected async saveLibraryLastScan(
+    libraryId: string,
+    lastScan: number
+  ): Promise<void> {
     const settings = getSettings();
+    settings.plex.libraries = settings.plex.libraries.map((lib) => {
+      if (lib.id === libraryId) {
+        return {
+          ...lib,
+          lastScan,
+        };
+      }
+      return lib;
+    });
+    await settings.save();
+  }
+
+  /** Runs at the end of a run that finished without an error. */
+  protected async afterScan(): Promise<void> {
+    // Nothing to do for the primary server.
+  }
+
+  public async run(): Promise<void> {
     const sessionId = this.startRun();
     try {
-      const userRepository = getRepository(User);
-      const admin = await userRepository.findOne({
-        select: { id: true, plexToken: true },
-        where: { id: 1 },
-      });
+      const source = await this.getScanSource();
 
-      if (!admin) {
-        return this.log('No admin configured. Plex scan skipped.', 'warn');
+      if (!source) {
+        return;
       }
 
-      this.plexClient = new PlexAPI({ plexToken: admin.plexToken });
+      this.plexClient = new PlexAPI({
+        plexToken: source.plexToken,
+        plexSettings: source.plexSettings,
+        timeout: source.timeout,
+      });
 
-      this.libraries = settings.plex.libraries.filter(
-        (library) => library.enabled
-      );
+      this.libraries = source.libraries;
 
       const hasHama = await this.hasHamaAgent();
       if (hasHama) {
@@ -127,18 +176,7 @@ class PlexScanner
           await this.loop(this.processItem.bind(this), { sessionId });
 
           // After run completes, update last scan time
-          const newLibraries = settings.plex.libraries.map((lib) => {
-            if (lib.id === library.id) {
-              return {
-                ...lib,
-                lastScan: Date.now(),
-              };
-            }
-            return lib;
-          });
-
-          settings.plex.libraries = newLibraries;
-          await settings.save();
+          await this.saveLibraryLastScan(library.id, Date.now());
         }
       } else {
         for (const library of this.libraries) {
@@ -153,6 +191,8 @@ class PlexScanner
           : 'Full Scan Complete',
         'info'
       );
+
+      await this.afterScan();
     } catch (e) {
       this.log('Scan interrupted', 'error', {
         errorMessage: e.message,
@@ -208,7 +248,7 @@ class PlexScanner
     );
   }
 
-  private async processItem(plexitem: PlexLibraryItem) {
+  protected async processItem(plexitem: PlexLibraryItem) {
     try {
       if (plexitem.type === 'movie') {
         await this.processPlexMovie(plexitem);

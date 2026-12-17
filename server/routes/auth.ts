@@ -7,6 +7,10 @@ import { getRepository } from '@server/datasource';
 import { User } from '@server/entity/User';
 import { startJobs } from '@server/job/schedule';
 import { Permission } from '@server/lib/permissions';
+import {
+  getAccessiblePlexServerIds,
+  pickHomeServer,
+} from '@server/lib/plexServers';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
 import { isAuthenticated } from '@server/middleware/auth';
@@ -64,6 +68,7 @@ authRoutes.get('/me', isAuthenticated(), async (req, res) => {
 
   return res.status(200).json({
     ...user.toJSON(),
+    plexServerId: user.plexServerId ?? null,
     settings: user.settings && {
       locale: user.settings.locale,
       discoverRegion: user.settings.discoverRegion,
@@ -130,7 +135,6 @@ authRoutes.post('/plex', async (req, res, next) => {
         select: { id: true, plexToken: true, plexId: true, email: true },
         where: { id: 1 },
       });
-      const mainPlexTv = new PlexTvAPI(mainUser.plexToken ?? '');
 
       if (!account.id) {
         logger.error('Plex ID was missing from Plex.tv response', {
@@ -146,11 +150,22 @@ authRoutes.post('/plex', async (req, res, next) => {
         });
       }
 
-      if (
-        account.id === mainUser.plexId ||
-        (account.email === mainUser.email && !mainUser.plexId) ||
-        (await mainPlexTv.checkUserAccess(account.id))
-      ) {
+      const isMainAccount = account.id === mainUser.plexId;
+      const isLegacyMainMatch =
+        isMainAccount || (account.email === mainUser.email && !mainUser.plexId);
+      // The main account must never depend on plex.tv to log in; it falls
+      // back to the primary server when nothing could be computed.
+      let accessible: number[];
+      if (isLegacyMainMatch && !isMainAccount) {
+        accessible = [0];
+      } else {
+        accessible = await getAccessiblePlexServerIds(account.id);
+        if (isLegacyMainMatch && accessible.length === 0) {
+          accessible = [0];
+        }
+      }
+
+      if (isLegacyMainMatch || accessible.length > 0) {
         if (user) {
           if (!user.plexId) {
             logger.info(
@@ -172,6 +187,7 @@ authRoutes.post('/plex', async (req, res, next) => {
           user.email = account.email;
           user.plexUsername = account.username;
           user.userType = UserType.PLEX;
+          user.plexServerId = pickHomeServer(user.plexServerId, accessible);
 
           await userRepository.save(user);
         } else if (!settings.main.newPlexLogin) {
@@ -209,6 +225,7 @@ authRoutes.post('/plex', async (req, res, next) => {
             avatar: account.thumb,
             userType: UserType.PLEX,
           });
+          user.plexServerId = pickHomeServer(undefined, accessible);
 
           await userRepository.save(user);
         }

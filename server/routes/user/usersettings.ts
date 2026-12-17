@@ -12,6 +12,12 @@ import type {
   UserSettingsNotificationsResponse,
 } from '@server/interfaces/api/userSettingsInterfaces';
 import { Permission } from '@server/lib/permissions';
+import {
+  PRIMARY_PLEX_SERVER_ID,
+  getAccessiblePlexServerIds,
+  getAdditionalPlexServer,
+  pickHomeServer,
+} from '@server/lib/plexServers';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
 import { isAuthenticated } from '@server/middleware/auth';
@@ -64,6 +70,7 @@ userSettingsRoutes.get<{ id: string }, UserSettingsGeneralResponse>(
         globalTvQuotaLimit: defaultQuotas.tv.quotaLimit,
         watchlistSyncMovies: user.settings?.watchlistSyncMovies,
         watchlistSyncTv: user.settings?.watchlistSyncTv,
+        plexServerId: user.plexServerId,
       });
     } catch (e) {
       next({ status: 500, message: e.message });
@@ -100,6 +107,26 @@ userSettingsRoutes.post<
         status: 403,
         message: "You do not have permission to modify this user's settings.",
       });
+    }
+
+    // Only admins may change the home Plex server; an absent field means
+    // "do not change", an explicit null means "no home server".
+    if (
+      req.user?.hasPermission(Permission.ADMIN) &&
+      req.body.plexServerId !== undefined
+    ) {
+      const { plexServerId } = req.body;
+      if (
+        plexServerId !== null &&
+        plexServerId !== PRIMARY_PLEX_SERVER_ID &&
+        !(
+          Number.isInteger(plexServerId) &&
+          getAdditionalPlexServer(plexServerId)
+        )
+      ) {
+        return next({ status: 400, message: 'Invalid Plex server.' });
+      }
+      user.plexServerId = plexServerId;
     }
 
     const oldEmail = user.email;
@@ -157,6 +184,7 @@ userSettingsRoutes.post<
       watchlistSyncMovies: savedUser.settings?.watchlistSyncMovies,
       watchlistSyncTv: savedUser.settings?.watchlistSyncTv,
       email: savedUser.email,
+      plexServerId: savedUser.plexServerId,
     });
   } catch (e) {
     if (e.errorCode) {
@@ -313,6 +341,16 @@ userSettingsRoutes.post<{ authToken: string }>(
     user.plexToken = account.authToken;
     await userRepository.save(user);
 
+    // After saving, so an owner linking their own account counts as owner.
+    const accessible = await getAccessiblePlexServerIds(account.id);
+    if (accessible.length > 0) {
+      user.plexServerId = pickHomeServer(user.plexServerId, accessible);
+      await userRepository.update(
+        { id: user.id },
+        { plexServerId: user.plexServerId }
+      );
+    }
+
     return res.status(204).send();
   }
 );
@@ -352,6 +390,15 @@ userSettingsRoutes.delete<{ id: string }>(
       if (!canModifyUser(user, req.user)) {
         return res.status(403).json({
           message: "You do not have permission to modify this user's settings.",
+        });
+      }
+
+      if (
+        settings.plexServers.some((server) => server.ownerUserId === user.id)
+      ) {
+        return res.status(400).json({
+          message:
+            'This user owns an additional Plex server. Remove the server first.',
         });
       }
 

@@ -185,6 +185,7 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
     mediaUrl4k: data?.mediaInfo?.mediaUrl4k,
     iOSPlexUrl: data?.mediaInfo?.iOSPlexUrl,
     iOSPlexUrl4k: data?.mediaInfo?.iOSPlexUrl4k,
+    plexServerUrls: data?.mediaInfo?.plexServerUrls,
   });
 
   if (!data && !error) {

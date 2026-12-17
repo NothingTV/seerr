@@ -81,6 +81,7 @@ const RequestItemError = ({
     mediaUrl4k: requestData?.media?.mediaUrl4k,
     iOSPlexUrl: requestData?.media?.iOSPlexUrl,
     iOSPlexUrl4k: requestData?.media?.iOSPlexUrl4k,
+    plexServerUrls: requestData?.media?.plexServerUrls,
   });
 
   const requestDownloadStatus = getRequestDownloadStatus(
@@ -402,6 +403,7 @@ const RequestItem = ({ request, revalidateList }: RequestItemProps) => {
     mediaUrl4k: requestData?.media?.mediaUrl4k,
     iOSPlexUrl: requestData?.media?.iOSPlexUrl,
     iOSPlexUrl4k: requestData?.media?.iOSPlexUrl4k,
+    plexServerUrls: requestData?.media?.plexServerUrls,
   });
 
   if (!title && !error) {

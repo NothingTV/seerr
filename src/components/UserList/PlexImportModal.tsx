@@ -1,9 +1,13 @@
 import Alert from '@app/components/Common/Alert';
 import Modal from '@app/components/Common/Modal';
+import plexServerLabel, {
+  primaryPlexServerLabel,
+} from '@app/components/Settings/SettingsPlexServers/plexServerLabel';
 import useSettings from '@app/hooks/useSettings';
 import useToasts from '@app/hooks/useToasts';
 import globalMessages from '@app/i18n/globalMessages';
 import defineMessages from '@app/utils/defineMessages';
+import type { AdditionalPlexServer, PlexSettings } from '@server/lib/settings';
 import axios from 'axios';
 import Image from 'next/image';
 import { useState } from 'react';
@@ -52,10 +56,28 @@ const PlexImportModal = ({ onCancel, onComplete }: PlexImportProps) => {
       username: string;
       email: string;
       thumb: string;
+      plexServerIds: number[];
     }[]
   >(`/api/v1/settings/plex/users`, {
     revalidateOnMount: true,
   });
+
+  const { data: plexServers } = useSWR<AdditionalPlexServer[]>(
+    '/api/v1/settings/plex/servers'
+  );
+  const { data: primaryPlex } = useSWR<PlexSettings>('/api/v1/settings/plex');
+
+  const serverNames = (serverIds: number[]): string =>
+    serverIds
+      .map((id) => {
+        if (id === 0) {
+          return primaryPlexServerLabel(intl, primaryPlex?.name);
+        }
+        const server = plexServers?.find((s) => s.id === id);
+        return server ? plexServerLabel(intl, server) : null;
+      })
+      .filter(Boolean)
+      .join(', ');
 
   const importUsers = async () => {
     setImporting(true);
@@ -275,6 +297,11 @@ const PlexImportModal = ({ onCancel, onComplete }: PlexImportProps) => {
                                       {user.email}
                                     </div>
                                   )}
+                                {!!plexServers?.length && (
+                                  <div className="text-xs leading-5 text-gray-400">
+                                    {serverNames(user.plexServerIds)}
+                                  </div>
+                                )}
                               </div>
                             </div>
                           </td>

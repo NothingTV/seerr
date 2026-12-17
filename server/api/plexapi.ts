@@ -135,34 +135,34 @@ class PlexAPI extends ExternalAPI {
     return response.MediaContainer.Directory;
   }
 
-  public async syncLibraries(): Promise<void> {
-    const settings = getSettings();
-
+  /**
+   * Reads the movie/show libraries from the server and maps them onto the
+   * given existing libraries (keeps enabled and lastScan). Writes no settings.
+   */
+  public async fetchSyncedLibraries(existing: Library[]): Promise<Library[]> {
     try {
       const libraries = await this.getLibraries();
 
-      const newLibraries: Library[] = libraries
-        // Remove libraries that are not movie or show
-        .filter(
-          (library) => library.type === 'movie' || library.type === 'show'
-        )
-        // Remove libraries that do not have a metadata agent set (usually personal video libraries)
-        .filter((library) => library.agent !== 'com.plexapp.agents.none')
-        .map((library) => {
-          const existing = settings.plex.libraries.find(
-            (l) => l.id === library.key
-          );
+      return (
+        libraries
+          // Remove libraries that are not movie or show
+          .filter(
+            (library) => library.type === 'movie' || library.type === 'show'
+          )
+          // Remove libraries that do not have a metadata agent set (usually personal video libraries)
+          .filter((library) => library.agent !== 'com.plexapp.agents.none')
+          .map((library) => {
+            const previous = existing.find((l) => l.id === library.key);
 
-          return {
-            id: library.key,
-            name: library.title,
-            enabled: existing?.enabled ?? false,
-            type: library.type,
-            lastScan: existing?.lastScan,
-          };
-        });
-
-      settings.plex.libraries = newLibraries;
+            return {
+              id: library.key,
+              name: library.title,
+              enabled: previous?.enabled ?? false,
+              type: library.type,
+              lastScan: previous?.lastScan,
+            };
+          })
+      );
     } catch (e) {
       logger.error('Failed to fetch Plex libraries', {
         label: 'Plex API',
@@ -175,6 +175,14 @@ class PlexAPI extends ExternalAPI {
 
       throw new ApiError(e.response.status, ApiErrorCode.Unknown);
     }
+  }
+
+  public async syncLibraries(): Promise<void> {
+    const settings = getSettings();
+
+    settings.plex.libraries = await this.fetchSyncedLibraries(
+      settings.plex.libraries
+    );
 
     await settings.save();
   }

@@ -11,6 +11,7 @@ Seerr provides integration features that connect with your Plex media server to 
 ## Available Features
 
 - [Watchlist Auto Request](./watchlist-auto-request) - Automatically request media from your Plex Watchlist
+- [Multiple Plex Servers](./multiple-servers) - Serve users of additional Plex servers owned by other Plex accounts
 - More features coming soon!
 
 ## Prerequisites
