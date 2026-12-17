@@ -76,6 +76,7 @@ const RequestCardError = ({ requestData }: RequestCardErrorProps) => {
     mediaUrl4k: requestData?.media?.mediaUrl4k,
     iOSPlexUrl: requestData?.media?.iOSPlexUrl,
     iOSPlexUrl4k: requestData?.media?.iOSPlexUrl4k,
+    plexServerUrls: requestData?.media?.plexServerUrls,
   });
 
   const requestDownloadStatus = getRequestDownloadStatus(
@@ -260,6 +261,7 @@ const RequestCard = ({ request, onTitleData }: RequestCardProps) => {
     mediaUrl4k: requestData?.media?.mediaUrl4k,
     iOSPlexUrl: requestData?.media?.iOSPlexUrl,
     iOSPlexUrl4k: requestData?.media?.iOSPlexUrl4k,
+    plexServerUrls: requestData?.media?.plexServerUrls,
   });
 
   const modifyRequest = async (type: 'approve' | 'decline') => {

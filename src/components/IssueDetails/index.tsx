@@ -97,6 +97,7 @@ const IssueDetails = () => {
     mediaUrl4k: data?.mediaInfo?.mediaUrl4k,
     iOSPlexUrl: data?.mediaInfo?.iOSPlexUrl,
     iOSPlexUrl4k: data?.mediaInfo?.iOSPlexUrl4k,
+    plexServerUrls: data?.mediaInfo?.plexServerUrls,
   });
 
   const CommentSchema = Yup.object().shape({
@@ -371,7 +372,7 @@ const IssueDetails = () => {
               </div>
             </div>
             <div className="mb-6 mt-4 flex flex-col space-y-2">
-              {issueData?.media.mediaUrl && (
+              {mediaUrl && (
                 <Button
                   as="a"
                   href={mediaUrl}
@@ -419,7 +420,7 @@ const IssueDetails = () => {
                     </span>
                   </Button>
                 )}
-              {issueData?.media.mediaUrl4k && (
+              {mediaUrl4k && (
                 <Button
                   as="a"
                   href={mediaUrl4k}
@@ -637,7 +638,7 @@ const IssueDetails = () => {
             </div>
           </div>
           <div className="mb-6 mt-4 flex flex-col space-y-2">
-            {issueData?.media.mediaUrl && (
+            {mediaUrl && (
               <Button
                 as="a"
                 href={mediaUrl}
@@ -684,7 +685,7 @@ const IssueDetails = () => {
                 </span>
               </Button>
             )}
-            {issueData?.media.mediaUrl4k && (
+            {mediaUrl4k && (
               <Button
                 as="a"
                 href={mediaUrl4k}

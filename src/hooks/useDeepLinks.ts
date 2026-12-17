@@ -1,4 +1,7 @@
 import useSettings from '@app/hooks/useSettings';
+import { useUser } from '@app/hooks/useUser';
+import type { PlexUrlSet } from '@app/utils/plexServerUrls';
+import { selectPlexUrls } from '@app/utils/plexServerUrls';
 import { MediaServerType } from '@server/constants/server';
 import { useEffect, useState } from 'react';
 
@@ -7,6 +10,7 @@ interface useDeepLinksProps {
   mediaUrl4k?: string;
   iOSPlexUrl?: string;
   iOSPlexUrl4k?: string;
+  plexServerUrls?: Record<number, PlexUrlSet>;
 }
 
 const useDeepLinks = ({
@@ -14,28 +18,42 @@ const useDeepLinks = ({
   mediaUrl4k,
   iOSPlexUrl,
   iOSPlexUrl4k,
+  plexServerUrls,
 }: useDeepLinksProps) => {
   const [returnedMediaUrl, setReturnedMediaUrl] = useState(mediaUrl);
   const [returnedMediaUrl4k, setReturnedMediaUrl4k] = useState(mediaUrl4k);
   const settings = useSettings();
+  const { user } = useUser();
+  const plexServerId = user?.plexServerId;
 
   useEffect(() => {
+    const isPlex =
+      settings.currentSettings.mediaServerType === MediaServerType.PLEX;
+    const urls = isPlex
+      ? selectPlexUrls(
+          { mediaUrl, mediaUrl4k, iOSPlexUrl, iOSPlexUrl4k, plexServerUrls },
+          plexServerId
+        )
+      : { mediaUrl, mediaUrl4k, iOSPlexUrl, iOSPlexUrl4k };
+
     if (
-      settings.currentSettings.mediaServerType === MediaServerType.PLEX &&
+      isPlex &&
       (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
         (navigator.userAgent.includes('Mac') && navigator.maxTouchPoints > 1))
     ) {
-      setReturnedMediaUrl(iOSPlexUrl);
-      setReturnedMediaUrl4k(iOSPlexUrl4k);
+      setReturnedMediaUrl(urls.iOSPlexUrl);
+      setReturnedMediaUrl4k(urls.iOSPlexUrl4k);
     } else {
-      setReturnedMediaUrl(mediaUrl);
-      setReturnedMediaUrl4k(mediaUrl4k);
+      setReturnedMediaUrl(urls.mediaUrl);
+      setReturnedMediaUrl4k(urls.mediaUrl4k);
     }
   }, [
     iOSPlexUrl,
     iOSPlexUrl4k,
     mediaUrl,
     mediaUrl4k,
+    plexServerId,
+    plexServerUrls,
     settings.currentSettings.mediaServerType,
   ]);
 

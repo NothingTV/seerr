@@ -182,6 +182,7 @@ const MovieDetails = ({ movie }: MovieDetailsProps) => {
     mediaUrl4k: data?.mediaInfo?.mediaUrl4k,
     iOSPlexUrl: data?.mediaInfo?.iOSPlexUrl,
     iOSPlexUrl4k: data?.mediaInfo?.iOSPlexUrl4k,
+    plexServerUrls: data?.mediaInfo?.plexServerUrls,
   });
 
   if (!data && !error) {
@@ -1121,9 +1122,7 @@ const MovieDetails = ({ movie }: MovieDetailsProps) => {
                 tvdbId={data.externalIds.tvdbId}
                 imdbId={data.externalIds.imdbId}
                 rtUrl={ratingData?.rt?.url}
-                mediaUrl={
-                  data.mediaInfo?.mediaUrl ?? data.mediaInfo?.mediaUrl4k
-                }
+                mediaUrl={plexUrl ?? plexUrl4k}
               />
             </div>
           </div>
