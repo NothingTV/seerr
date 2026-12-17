@@ -1,5 +1,9 @@
+import PlexTvAPI from '@server/api/plextv';
+import { getRepository } from '@server/datasource';
+import { User } from '@server/entity/User';
 import type { AdditionalPlexServer } from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
+import logger from '@server/logger';
 
 export const PRIMARY_PLEX_SERVER_ID = 0;
 
@@ -53,4 +57,68 @@ export function nextPlexServerId(): number {
   const settings = getSettings();
   settings.plexServerSeq += 1;
   return settings.plexServerSeq;
+}
+
+async function hasAccessToServer(
+  plexAccountId: number,
+  server: PlexServerInfo
+): Promise<boolean> {
+  const owner = await getRepository(User).findOne({
+    select: { id: true, plexId: true, plexToken: true },
+    where: { id: server.ownerUserId },
+  });
+
+  if (owner?.plexId != null && owner.plexId === plexAccountId) {
+    return true;
+  }
+
+  if (!owner?.plexToken) {
+    return false;
+  }
+
+  return new PlexTvAPI(owner.plexToken).checkUserAccess(
+    plexAccountId,
+    server.machineId
+  );
+}
+
+/**
+ * IDs of all servers the Plex account has access to, ascending (0 first).
+ * Never throws; a failing server counts as not accessible.
+ */
+export async function getAccessiblePlexServerIds(
+  plexAccountId: number
+): Promise<number[]> {
+  const accessible: number[] = [];
+
+  for (const server of getAllPlexServers()) {
+    try {
+      if (await hasAccessToServer(plexAccountId, server)) {
+        accessible.push(server.id);
+      }
+    } catch (e) {
+      logger.warn('Failed to check Plex server access', {
+        label: 'Plex Servers',
+        serverId: server.id,
+        errorMessage: e.message,
+      });
+    }
+  }
+
+  return accessible;
+}
+
+/** Keeps the current home server if still accessible, else the first one. */
+export function pickHomeServer(
+  current: number | null | undefined,
+  accessible: number[]
+): number | null {
+  if (
+    current !== null &&
+    current !== undefined &&
+    accessible.includes(current)
+  ) {
+    return current;
+  }
+  return accessible[0] ?? null;
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { before, beforeEach, describe, it, mock } from 'node:test';
+import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 
 import JellyfinAPI from '@server/api/jellyfin';
+import PlexTvAPI from '@server/api/plextv';
 import { ApiErrorCode } from '@server/constants/error';
 import { MediaServerType } from '@server/constants/server';
 import { UserType } from '@server/constants/user';
@@ -977,5 +978,118 @@ describe('POST /auth/reset-password/:guid', () => {
       .post(`/auth/reset-password/${guid}`)
       .send({ password: 'anotherpassword' });
     assert.strictEqual(second.status, 500);
+  });
+});
+
+describe('POST /auth/plex', () => {
+  const originalSettings = {
+    plex: { ...getSettings().plex },
+    plexServers: [...getSettings().plexServers],
+    mediaServerType: getSettings().main.mediaServerType,
+    mediaServerLogin: getSettings().main.mediaServerLogin,
+    newPlexLogin: getSettings().main.newPlexLogin,
+  };
+  let account: { id: number; email: string; username: string };
+
+  beforeEach(async () => {
+    const settings = getSettings();
+    settings.main.mediaServerType = MediaServerType.PLEX;
+    settings.main.mediaServerLogin = true;
+    settings.main.newPlexLogin = true;
+    settings.plex = { ...settings.plex, machineId: 'P', name: 'Primary' };
+
+    const owner = await getRepository(User).save(
+      new User({
+        email: 'owner@seerr.dev',
+        plexId: 900,
+        plexToken: 'tok-owner',
+        avatar: '',
+        userType: UserType.PLEX,
+      })
+    );
+    settings.plexServers = [
+      {
+        id: 1,
+        name: 'Other',
+        machineId: 'S',
+        ip: '127.0.0.1',
+        port: 32400,
+        libraries: [],
+        ownerUserId: owner.id,
+      },
+    ];
+
+    account = { id: 700, email: 'guest@example.com', username: 'guest' };
+    mock.method(PlexTvAPI.prototype, 'getUser', async () => ({
+      ...account,
+      authToken: 'guest-token',
+      thumb: '',
+    }));
+    mock.method(
+      PlexTvAPI.prototype,
+      'getUsers',
+      async function (this: { authToken: string }) {
+        const shared =
+          this.authToken === 'tok-owner' ? [{ id: '700', machine: 'S' }] : [];
+        return {
+          MediaContainer: {
+            User: shared.map((u) => ({
+              $: { id: u.id },
+              Server: [{ $: { machineIdentifier: u.machine } }],
+            })),
+          },
+        };
+      }
+    );
+  });
+
+  afterEach(() => {
+    mock.restoreAll();
+    const settings = getSettings();
+    settings.plex = originalSettings.plex;
+    settings.plexServers = originalSettings.plexServers;
+    settings.main.mediaServerType = originalSettings.mediaServerType;
+    settings.main.mediaServerLogin = originalSettings.mediaServerLogin;
+    settings.main.newPlexLogin = originalSettings.newPlexLogin;
+  });
+
+  it('creates a user whose home server is the only accessible server', async () => {
+    const res = await request(app)
+      .post('/auth/plex')
+      .send({ authToken: 'guest-token' });
+
+    assert.strictEqual(res.status, 200);
+    const user = await getRepository(User).findOneOrFail({
+      where: { plexId: 700 },
+    });
+    assert.strictEqual(user.plexServerId, 1);
+  });
+
+  it('returns 403 for an account without access to any server', async () => {
+    account = { id: 701, email: 'nobody@example.com', username: 'nobody' };
+
+    const res = await request(app)
+      .post('/auth/plex')
+      .send({ authToken: 'guest-token' });
+
+    assert.strictEqual(res.status, 403);
+    assert.strictEqual(
+      await getRepository(User).count({ where: { plexId: 701 } }),
+      0
+    );
+  });
+
+  it('returns 403 when newPlexLogin is disabled and the user is not imported', async () => {
+    getSettings().main.newPlexLogin = false;
+
+    const res = await request(app)
+      .post('/auth/plex')
+      .send({ authToken: 'guest-token' });
+
+    assert.strictEqual(res.status, 403);
+    assert.strictEqual(
+      await getRepository(User).count({ where: { plexId: 700 } }),
+      0
+    );
   });
 });

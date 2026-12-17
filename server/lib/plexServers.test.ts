@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
-import { beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
+import PlexTvAPI from '@server/api/plextv';
+import { getRepository } from '@server/datasource';
+import { User } from '@server/entity/User';
 import {
+  getAccessiblePlexServerIds,
   getAdditionalPlexServer,
   getAllPlexServers,
   nextPlexServerId,
+  pickHomeServer,
 } from '@server/lib/plexServers';
 import type { AdditionalPlexServer } from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
+import { setupTestDb } from '@server/test/db';
 
 const makeServer = (id: number): AdditionalPlexServer => ({
   id,
@@ -59,5 +65,111 @@ describe('plexServers', () => {
     settings.plexServers = [makeServer(1), makeServer(2)];
     settings.plexServers = [];
     assert.equal(nextPlexServerId(), 3);
+  });
+});
+
+describe('pickHomeServer', () => {
+  it('keeps a current server that is still accessible', () => {
+    assert.equal(pickHomeServer(1, [0, 1]), 1);
+    assert.equal(pickHomeServer(0, [0, 1]), 0);
+  });
+
+  it('falls back to the first accessible server', () => {
+    assert.equal(pickHomeServer(undefined, [0, 1]), 0);
+    assert.equal(pickHomeServer(1, [0]), 0);
+    assert.equal(pickHomeServer(0, [1]), 1);
+    assert.equal(pickHomeServer(null, [1]), 1);
+  });
+
+  it('returns null without accessible servers', () => {
+    assert.equal(pickHomeServer(2, []), null);
+  });
+});
+
+describe('getAccessiblePlexServerIds', () => {
+  setupTestDb();
+
+  // tok-admin (primary owner) shares machine P, tok-owner (owner of server 1)
+  // shares machine S
+  const shares: Record<string, Record<number, string[]>> = {
+    'tok-admin': { 500: ['P'], 501: ['P'] },
+    'tok-owner': { 500: ['S'], 502: ['S'] },
+  };
+  let failOwner = false;
+
+  const usersFor = (token: string) => ({
+    MediaContainer: {
+      User: Object.entries(shares[token]).map(([id, machines]) => ({
+        $: { id },
+        Server: machines.map((m) => ({ $: { machineIdentifier: m } })),
+      })),
+    },
+  });
+
+  beforeEach(async () => {
+    failOwner = false;
+    const settings = getSettings();
+    settings.plex = { ...settings.plex, machineId: 'P', name: 'Primary' };
+    settings.plexServers = [{ ...makeServer(1), machineId: 'S' }];
+    settings.plexServerSeq = 1;
+
+    const userRepository = getRepository(User);
+    const admin = await userRepository.findOneOrFail({ where: { id: 1 } });
+    admin.plexToken = 'tok-admin';
+    await userRepository.save(admin);
+
+    const owner = new User({
+      email: 'owner@seerr.dev',
+      plexId: 900,
+      plexToken: 'tok-owner',
+      avatar: '',
+    });
+    await userRepository.save(owner);
+    settings.plexServers[0].ownerUserId = owner.id;
+
+    mock.method(
+      PlexTvAPI.prototype,
+      'getUsers',
+      async function (this: { authToken: string }) {
+        if (this.authToken === 'tok-owner' && failOwner) {
+          throw new Error('plex.tv down');
+        }
+        return usersFor(this.authToken);
+      }
+    );
+  });
+
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  it('returns only the server a user is shared on', async () => {
+    assert.deepEqual(await getAccessiblePlexServerIds(502), [1]);
+    assert.deepEqual(await getAccessiblePlexServerIds(501), [0]);
+  });
+
+  it('returns all servers a user is shared on, primary first', async () => {
+    assert.deepEqual(await getAccessiblePlexServerIds(500), [0, 1]);
+  });
+
+  it('returns an empty list for unknown users', async () => {
+    assert.deepEqual(await getAccessiblePlexServerIds(999), []);
+  });
+
+  it('treats the owner of a server as having access', async () => {
+    failOwner = true;
+    assert.ok((await getAccessiblePlexServerIds(900)).includes(1));
+  });
+
+  it('keeps primary access when an additional server fails', async () => {
+    failOwner = true;
+    assert.deepEqual(await getAccessiblePlexServerIds(501), [0]);
+    assert.deepEqual(await getAccessiblePlexServerIds(500), [0]);
+  });
+
+  it('does not throw when the owner user does not exist', async () => {
+    getSettings().plexServers[0].ownerUserId = 9999;
+    assert.deepEqual(await getAccessiblePlexServerIds(500), [0]);
+    assert.deepEqual(await getAccessiblePlexServerIds(502), []);
   });
 });

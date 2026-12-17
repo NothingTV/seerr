@@ -725,7 +725,12 @@ router.post(
             await userRepository.save(user);
             refreshedUsers += 1;
           } else if (!body || body.plexIds.includes(account.id)) {
-            if (await mainPlexTv.checkUserAccess(parseInt(account.id))) {
+            if (
+              await mainPlexTv.checkUserAccess(
+                parseInt(account.id),
+                settings.plex.machineId ?? ''
+              )
+            ) {
               const newUser = new User({
                 plexUsername: account.username,
                 email: account.email,

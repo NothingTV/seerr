@@ -575,7 +575,10 @@ settingsRoutes.get(
                 user.plexId === parseInt(plexUser.id) ||
                 user.email === plexUser.email.toLowerCase()
             ) &&
-            (await plexApi.checkUserAccess(parseInt(plexUser.id)))
+            (await plexApi.checkUserAccess(
+              parseInt(plexUser.id),
+              getSettings().plex.machineId ?? ''
+            ))
           ) {
             unimportedPlexUsers.push(plexUser);
           }
