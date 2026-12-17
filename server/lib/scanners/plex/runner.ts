@@ -4,14 +4,16 @@ import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
 
 interface RunState {
+  /** Bumped by every new or cancelled run; a run of an older generation stops. */
+  generation: number;
   running: boolean;
-  cancelled: boolean;
+  phase?: 'primary' | 'keys';
   keyScanner?: PlexKeyScanner;
 }
 
 const states: Record<'full' | 'recent', RunState> = {
-  full: { running: false, cancelled: false },
-  recent: { running: false, cancelled: false },
+  full: { generation: 0, running: false },
+  recent: { generation: 0, running: false },
 };
 
 const stateOf = (recentOnly: boolean): RunState =>
@@ -27,19 +29,29 @@ const primaryScannerOf = (recentOnly: boolean) =>
 export const plexScanRunner = {
   async run(recentOnly: boolean): Promise<void> {
     const state = stateOf(recentOnly);
-    if (state.running) {
+    // Key scans have request timeouts and end on their own. A primary scan
+    // is superseded, as before: its scanner starts a new session and the old
+    // one aborts itself.
+    if (state.running && state.phase === 'keys') {
       return;
     }
 
+    const generation = ++state.generation;
+    const isCurrent = () => state.generation === generation;
     state.running = true;
-    state.cancelled = false;
+    state.phase = 'primary';
+    state.keyScanner = undefined;
 
     try {
       await primaryScannerOf(recentOnly).run();
+      if (!isCurrent()) {
+        return;
+      }
+      state.phase = 'keys';
 
       const serverIds = getSettings().plexServers.map((server) => server.id);
       for (const serverId of serverIds) {
-        if (state.cancelled) {
+        if (!isCurrent()) {
           break;
         }
 
@@ -56,18 +68,26 @@ export const plexScanRunner = {
         }
       }
     } finally {
-      state.running = false;
-      state.keyScanner = undefined;
+      if (isCurrent()) {
+        state.running = false;
+        state.phase = undefined;
+        state.keyScanner = undefined;
+      }
     }
   },
 
+  /** Cancels the active scanners and releases the gate at once. */
   cancel(recentOnly: boolean): void {
     const state = stateOf(recentOnly);
-    if (state.running) {
-      state.cancelled = true;
-    }
+    const keyScanner = state.keyScanner;
+
+    state.generation += 1;
+    state.running = false;
+    state.phase = undefined;
+    state.keyScanner = undefined;
+
     primaryScannerOf(recentOnly).cancel();
-    state.keyScanner?.cancel();
+    keyScanner?.cancel();
   },
 
   running(recentOnly: boolean): boolean {

@@ -46,6 +46,8 @@ export interface PlexScanSource {
   /** Falls back to settings.plex when omitted. */
   plexSettings?: PlexSettings;
   libraries: Library[];
+  /** Request timeout in ms; none when omitted. */
+  timeout?: number;
 }
 
 export class PlexScanner
@@ -127,6 +129,7 @@ export class PlexScanner
       this.plexClient = new PlexAPI({
         plexToken: source.plexToken,
         plexSettings: source.plexSettings,
+        timeout: source.timeout,
       });
 
       this.libraries = source.libraries;
@@ -245,7 +248,7 @@ export class PlexScanner
     );
   }
 
-  private async processItem(plexitem: PlexLibraryItem) {
+  protected async processItem(plexitem: PlexLibraryItem) {
     try {
       if (plexitem.type === 'movie') {
         await this.processPlexMovie(plexitem);

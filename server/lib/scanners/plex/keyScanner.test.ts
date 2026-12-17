@@ -16,7 +16,7 @@ import { getRepository } from '@server/datasource';
 import Media from '@server/entity/Media';
 import Season from '@server/entity/Season';
 import { User } from '@server/entity/User';
-import { plexFullScanner, plexRecentScanner } from '@server/lib/scanners/plex';
+import { plexFullScanner } from '@server/lib/scanners/plex';
 import { PlexKeyScanner } from '@server/lib/scanners/plex/keyScanner';
 import { plexScanRunner } from '@server/lib/scanners/plex/runner';
 import type {
@@ -50,6 +50,7 @@ interface FakePlexServer {
 
 let fakeServers: Record<string, FakePlexServer> = {};
 let plexCalls: string[] = [];
+let plexTimeouts: Record<string, number | undefined> = {};
 
 function fakeServerOf(api: unknown): FakePlexServer {
   const baseUrl = (api as { baseUrl: string }).baseUrl;
@@ -342,12 +343,18 @@ describe('PlexKeyScanner', () => {
 
     fakeServers = {};
     plexCalls = [];
+    plexTimeouts = {};
     getTvShowImpl = async ({ tvId }) => fakeTmdbShow(tvId);
 
     mock.method(
       PlexAPI.prototype,
       'getLibraries',
       async function (this: unknown) {
+        const api = this as {
+          baseUrl: string;
+          axios: { defaults: { timeout?: number } };
+        };
+        plexTimeouts[api.baseUrl] = api.axios.defaults.timeout;
         return fakeServerOf(this).libraries;
       }
     );
@@ -421,6 +428,19 @@ describe('PlexKeyScanner', () => {
     assert.deepStrictEqual(after.plexRatingKeys, before.plexRatingKeys);
     assert.strictEqual(after.status, before.status);
     assert.strictEqual(after.status4k, before.status4k);
+  });
+
+  it('gives the key scan a request timeout and leaves the primary scan without one', async () => {
+    fakeServers[PRIMARY_URL] = fakePlexServer();
+    fakeServers[serverUrl(1)] = fakePlexServer();
+
+    await runWithMockTimers(() => plexFullScanner.run());
+    await runKeyScan(1);
+
+    assert.ok(PRIMARY_URL in plexTimeouts);
+    // axios: 0 means no timeout
+    assert.ok(!plexTimeouts[PRIMARY_URL]);
+    assert.strictEqual(plexTimeouts[serverUrl(1)], 60000);
   });
 
   it('does not create a media row for a movie the primary server does not have', async () => {
@@ -537,6 +557,97 @@ describe('PlexKeyScanner', () => {
       assert.strictEqual(b?.ratingKey, '31');
     });
 
+    it('keeps the key of a listed title whose processing fails', async () => {
+      await seedRows();
+      await getRepository(Media).save(
+        new Media({
+          tmdbId: 703,
+          mediaType: MediaType.MOVIE,
+          status: MediaStatus.AVAILABLE,
+          ratingKey: '32',
+          plexServerKeys: { 1: { ratingKey: '85' } },
+        })
+      );
+      // plex:// guid without Guid metadata: the metadata lookup fails
+      fakeServers[serverUrl(1)].contents.movies.push({
+        ...fakeMovie('85', 703),
+        guid: 'plex://movie/85',
+      });
+
+      await runKeyScan(1);
+
+      const kept = await findMedia(703, MediaType.MOVIE);
+      const b = await findMedia(702, MediaType.MOVIE);
+      assert.deepStrictEqual(kept?.plexServerKeys, { 1: { ratingKey: '85' } });
+      assert.deepStrictEqual(b?.plexServerKeys, { 2: { ratingKey: 'b-2' } });
+    });
+
+    it('keeps the key of a listed show whose processing fails', async () => {
+      await getRepository(Media).save(
+        new Media({
+          tmdbId: 706,
+          mediaType: MediaType.TV,
+          status: MediaStatus.AVAILABLE,
+          ratingKey: '34',
+          plexServerKeys: { 1: { ratingKey: '91' } },
+        })
+      );
+      const server = fakePlexServer({ shows: [fakeShow('91', 706)] });
+      server.metadata['91'] = fakeShowMetadata('91', 706);
+      fakeServers[serverUrl(1)] = server;
+      getTvShowImpl = async () => {
+        throw new Error('TMDB timeout');
+      };
+
+      await runKeyScan(1);
+
+      const media = await findMedia(706, MediaType.TV);
+      assert.deepStrictEqual(media?.plexServerKeys, { 1: { ratingKey: '91' } });
+    });
+
+    it('drops an outdated 4K key of a title found again with a standard key', async () => {
+      await seedRows();
+      await getRepository(Media).update(
+        { tmdbId: 701 },
+        { plexServerKeys: { 1: { ratingKey: '81', ratingKey4k: 'old-4k' } } }
+      );
+
+      await runKeyScan(1);
+
+      const a = await findMedia(701, MediaType.MOVIE);
+      assert.deepStrictEqual(a?.plexServerKeys, { 1: { ratingKey: '81' } });
+    });
+
+    it('keeps a key another server wrote while the cleanup runs', async () => {
+      await seedRows();
+      const scanner = keyScanner(1);
+      const lock = scanner.asyncLock;
+      const dispatch = lock.dispatch;
+      lock.dispatch = async (key, callback) => {
+        if (key === 702) {
+          await getRepository(Media).update(
+            { tmdbId: 702 },
+            {
+              plexServerKeys: {
+                1: { ratingKey: 'old-1' },
+                2: { ratingKey: 'b-2' },
+                3: { ratingKey: 'c-3' },
+              },
+            }
+          );
+        }
+        return dispatch(key, callback);
+      };
+
+      await runWithMockTimers(() => scanner.run());
+
+      const b = await findMedia(702, MediaType.MOVIE);
+      assert.deepStrictEqual(b?.plexServerKeys, {
+        2: { ratingKey: 'b-2' },
+        3: { ratingKey: 'c-3' },
+      });
+    });
+
     it('keeps keys of rows not found in a recently added run', async () => {
       await seedRows();
 
@@ -603,11 +714,17 @@ describe('PlexKeyScanner', () => {
       JSON.stringify(getSettings().plex.libraries)
     );
 
+    const entryBefore = getSettings().plexServers[0];
+
     const startedAt = Date.now();
     await runKeyScan(1, true);
 
     const entry = getSettings().plexServers.find((s) => s.id === 1);
-    for (const library of entry?.libraries ?? []) {
+    assert.ok(entry);
+    // updated in place, so a route holding the entry does not lose its edits
+    assert.strictEqual(entry, entryBefore);
+    assert.strictEqual(entry.libraries.length, 2);
+    for (const library of entry.libraries) {
       assert.ok(
         (library.lastScan ?? 0) >= startedAt,
         `lastScan of ${library.id} should be set`
@@ -648,23 +765,97 @@ describe('plexScanRunner', () => {
     assert.strictEqual(plexScanRunner.running(false), false);
   });
 
-  it('does not start a second run while one is active', async () => {
-    let release: () => void = () => undefined;
+  /** Lets pending promise callbacks run. */
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  /** Mocks the full primary scan; each call waits until released. */
+  function hangingPrimary() {
+    const releases: (() => void)[] = [];
+    mock.method(plexFullScanner, 'cancel', () => undefined);
+    mock.method(plexFullScanner, 'run', async () => {
+      await new Promise<void>((resolve) => releases.push(resolve));
+    });
+    return releases;
+  }
+
+  it('releases a hung primary scan on cancel so the next run starts', async () => {
+    const releases = hangingPrimary();
+
+    void plexScanRunner.run(false);
+    assert.strictEqual(plexScanRunner.running(false), true);
+
+    plexScanRunner.cancel(false);
+    assert.strictEqual(plexScanRunner.running(false), false);
+
+    const next = plexScanRunner.run(false);
+    assert.strictEqual(releases.length, 2);
+    assert.strictEqual(plexScanRunner.running(false), true);
+    releases[1]();
+    await next;
+    assert.strictEqual(plexScanRunner.running(false), false);
+    releases[0]();
+  });
+
+  it('starts a new primary session when run during a hung primary scan', async () => {
+    const releases = hangingPrimary();
+
+    void plexScanRunner.run(false);
+    const second = plexScanRunner.run(false);
+
+    assert.strictEqual(releases.length, 2);
+    releases[1]();
+    await second;
+    assert.strictEqual(plexScanRunner.running(false), false);
+    releases[0]();
+  });
+
+  it('does not start a second run during the key scans', async () => {
+    getSettings().plexServers = [additionalServer(1)];
     let primaryRuns = 0;
-    mock.method(plexRecentScanner, 'run', async () => {
+    let releaseKeyScan: () => void = () => undefined;
+    mock.method(plexFullScanner, 'run', async () => {
       primaryRuns++;
+    });
+    mock.method(PlexKeyScanner.prototype, 'run', async () => {
       await new Promise<void>((resolve) => {
-        release = resolve;
+        releaseKeyScan = resolve;
       });
     });
 
-    const first = plexScanRunner.run(true);
-    assert.strictEqual(plexScanRunner.running(true), true);
-    await plexScanRunner.run(true);
-    release();
-    await first;
-
+    const first = plexScanRunner.run(false);
+    await flush();
+    await plexScanRunner.run(false);
     assert.strictEqual(primaryRuns, 1);
-    assert.strictEqual(plexScanRunner.running(true), false);
+    assert.strictEqual(plexScanRunner.running(false), true);
+
+    releaseKeyScan();
+    await first;
+    assert.strictEqual(plexScanRunner.running(false), false);
+  });
+
+  it('lets a superseded run neither clear the newer run nor start key scans', async () => {
+    getSettings().plexServers = [additionalServer(1)];
+    const releases = hangingPrimary();
+    const keyScans: number[] = [];
+    mock.method(
+      PlexKeyScanner.prototype,
+      'run',
+      async function (this: PlexKeyScanner) {
+        keyScans.push((this as unknown as { serverId: number }).serverId);
+      }
+    );
+
+    const first = plexScanRunner.run(false);
+    const second = plexScanRunner.run(false);
+
+    releases[0]();
+    await first;
+    assert.deepStrictEqual(keyScans, []);
+    assert.strictEqual(plexScanRunner.running(false), true);
+
+    releases[1]();
+    await second;
+    assert.deepStrictEqual(keyScans, [1]);
+    assert.strictEqual(plexScanRunner.running(false), false);
   });
 });
