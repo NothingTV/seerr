@@ -76,29 +76,37 @@ export function loadAdditionalServerOwner(
   return loadServerOwner(server);
 }
 
-/**
- * Removes the entry, drops its keys from all media rows and resets
- * plexServerId of affected users to null.
- */
-export async function removeAdditionalPlexServer(id: number): Promise<void> {
-  const settings = getSettings();
-  settings.plexServers = settings.plexServers.filter((s) => s.id !== id);
-  await settings.save();
-
+/** Drops the keys of a server from all media rows. */
+export async function removePlexServerKeysFromMedia(
+  serverId: number
+): Promise<void> {
   const mediaRepository = getRepository(Media);
   const rows = await mediaRepository
     .createQueryBuilder('media')
     .where('media.plexServerKeys IS NOT NULL')
     .getMany();
-  const changed = rows.filter((media) => media.removePlexServerKeys(id));
+  const changed = rows.filter((media) => media.removePlexServerKeys(serverId));
   if (changed.length > 0) {
     await mediaRepository.save(changed, { chunk: 100 });
   }
+}
+
+/**
+ * Drops its keys from all media rows, resets plexServerId of affected users
+ * to null and removes the entry. Settings are saved last, so a failed cleanup
+ * can be retried.
+ */
+export async function removeAdditionalPlexServer(id: number): Promise<void> {
+  await removePlexServerKeysFromMedia(id);
 
   await getRepository(User).update(
     { plexServerId: id },
     { plexServerId: null }
   );
+
+  const settings = getSettings();
+  settings.plexServers = settings.plexServers.filter((s) => s.id !== id);
+  await settings.save();
 }
 
 async function hasAccessToServer(

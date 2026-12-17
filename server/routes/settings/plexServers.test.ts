@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 
 import PlexAPI from '@server/api/plexapi';
+import PlexTvAPI from '@server/api/plextv';
 import { MediaStatus, MediaType } from '@server/constants/media';
 import { UserType } from '@server/constants/user';
 import { getRepository } from '@server/datasource';
@@ -24,6 +25,7 @@ const MACHINES: Record<string, string> = {
   'http://primary:32400': 'M-PRIMARY',
   'http://extra-a:32400': 'M-A',
   'http://extra-b:32400': 'M-B',
+  'http://extra-c:32400': 'M-C',
 };
 
 let app: Express;
@@ -64,6 +66,7 @@ async function loginAs(email: string) {
 
 const serverA = { ip: 'extra-a', port: 32400 };
 const serverB = { ip: 'extra-b', port: 32400 };
+const serverC = { ip: 'extra-c', port: 32400 };
 
 beforeEach(async () => {
   const settings = getSettings();
@@ -175,6 +178,46 @@ describe('POST /settings/plex/servers', () => {
   });
 });
 
+describe('GET /settings/plex/servers/devices', () => {
+  it('answers 400 PLEX_ACCOUNT_NOT_LINKED for an admin without a plex token', async () => {
+    const repo = getRepository(User);
+    const admin = await repo.findOneOrFail({ where: { id: 1 } });
+    admin.plexToken = null;
+    await repo.save(admin);
+    const getDevices = mock.method(
+      PlexTvAPI.prototype,
+      'getDevices',
+      async () => []
+    );
+
+    const agent = await loginAs('admin@seerr.dev');
+    const res = await agent.get('/settings/plex/servers/devices');
+
+    assert.strictEqual(res.status, 400);
+    assert.strictEqual(res.body.message, 'PLEX_ACCOUNT_NOT_LINKED');
+    assert.strictEqual(getDevices.mock.callCount(), 0);
+  });
+
+  it("lists the devices of the logged in admin's plex account", async () => {
+    const tokens: string[] = [];
+    mock.method(
+      PlexTvAPI.prototype,
+      'getDevices',
+      async function (this: { authToken: string }) {
+        tokens.push(this.authToken);
+        return [];
+      }
+    );
+
+    const agent = await loginAs('admin@seerr.dev');
+    const res = await agent.get('/settings/plex/servers/devices');
+
+    assert.strictEqual(res.status, 200);
+    assert.deepEqual(res.body, []);
+    assert.deepEqual(tokens, ['tok-admin']);
+  });
+});
+
 describe('PUT /settings/plex/servers/:id', () => {
   it('updates the connection, 404 for unknown id, 409 for a taken machine id', async () => {
     const agent = await loginAs('admin@seerr.dev');
@@ -202,6 +245,86 @@ describe('PUT /settings/plex/servers/:id', () => {
 
     const sync = await agent.post('/settings/plex/servers/1/library/sync');
     assert.strictEqual(sync.status, 400);
+  });
+
+  it('drops media keys and resets libraries when the machine changes', async () => {
+    const agent = await loginAs('admin@seerr.dev');
+    await agent.post('/settings/plex/servers').send(serverA);
+    await agent
+      .put('/settings/plex/servers/1/library/1')
+      .send({ enabled: true });
+    const mediaRepo = getRepository(Media);
+    const media = await mediaRepo.save(
+      new Media({
+        mediaType: MediaType.MOVIE,
+        tmdbId: 1,
+        status: MediaStatus.AVAILABLE,
+        plexServerKeys: { 1: { ratingKey: '7' }, 2: { ratingKey: '8' } },
+      })
+    );
+
+    const same = await agent.put('/settings/plex/servers/1').send(serverA);
+    assert.strictEqual(same.status, 200);
+    assert.deepEqual(
+      (await mediaRepo.findOneOrFail({ where: { id: media.id } }))
+        .plexServerKeys,
+      { 1: { ratingKey: '7' }, 2: { ratingKey: '8' } }
+    );
+    assert.strictEqual(getSettings().plexServers[0].libraries[0].enabled, true);
+
+    const moved = await agent.put('/settings/plex/servers/1').send(serverC);
+    assert.strictEqual(moved.status, 200);
+    assert.strictEqual(moved.body.machineId, 'M-C');
+    assert.deepEqual(
+      (await mediaRepo.findOneOrFail({ where: { id: media.id } }))
+        .plexServerKeys,
+      { 2: { ratingKey: '8' } }
+    );
+    assert.deepEqual(
+      getSettings().plexServers[0].libraries.map((l) => [l.id, l.enabled]),
+      [
+        ['1', false],
+        ['2', false],
+      ]
+    );
+  });
+
+  it('answers 404 when the server is removed while it is probed', async () => {
+    const agent = await loginAs('admin@seerr.dev');
+    await agent.post('/settings/plex/servers').send(serverA);
+    mock.method(PlexAPI.prototype, 'getStatus', async () => {
+      getSettings().plexServers = [];
+      return {
+        MediaContainer: { machineIdentifier: 'M-A', friendlyName: 'A' },
+      };
+    });
+
+    const res = await agent.put('/settings/plex/servers/1').send(serverA);
+
+    assert.strictEqual(res.status, 404);
+    assert.strictEqual(getSettings().plexServers.length, 0);
+  });
+
+  it('applies the edit to the current entry when the list was replaced meanwhile', async () => {
+    const agent = await loginAs('admin@seerr.dev');
+    await agent.post('/settings/plex/servers').send(serverA);
+    mock.method(PlexAPI.prototype, 'getStatus', async () => {
+      const settings = getSettings();
+      settings.plexServers = settings.plexServers.map((s) => ({ ...s }));
+      return {
+        MediaContainer: { machineIdentifier: 'M-A', friendlyName: 'A' },
+      };
+    });
+
+    const res = await agent
+      .put('/settings/plex/servers/1')
+      .send({ ...serverA, webAppUrl: 'https://a.example' });
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(
+      getSettings().plexServers[0].webAppUrl,
+      'https://a.example'
+    );
   });
 });
 
@@ -280,6 +403,41 @@ describe('DELETE /settings/plex/servers/:id', () => {
     const next = await agent.post('/settings/plex/servers').send(serverB);
     assert.strictEqual(next.body.id, 2);
   });
+
+  it('keeps the server listed when the cleanup fails, so DELETE can be retried', async () => {
+    const agent = await loginAs('admin@seerr.dev');
+    await agent.post('/settings/plex/servers').send(serverA);
+    const mediaRepo = getRepository(Media);
+    const media = await mediaRepo.save(
+      new Media({
+        mediaType: MediaType.MOVIE,
+        tmdbId: 1,
+        status: MediaStatus.AVAILABLE,
+        plexServerKeys: { 1: { ratingKey: '7' } },
+      })
+    );
+    const remove = mock.method(Media.prototype, 'removePlexServerKeys', () => {
+      throw new Error('database is locked');
+    });
+
+    const failed = await agent.delete('/settings/plex/servers/1');
+    assert.strictEqual(failed.status, 500);
+    assert.strictEqual(getSettings().plexServers.length, 1);
+    assert.strictEqual(
+      (await agent.get('/settings/plex/servers')).body.length,
+      1
+    );
+
+    remove.mock.restore();
+    const retried = await agent.delete('/settings/plex/servers/1');
+    assert.strictEqual(retried.status, 204);
+    assert.strictEqual(getSettings().plexServers.length, 0);
+    assert.strictEqual(
+      (await mediaRepo.findOneOrFail({ where: { id: media.id } }))
+        .plexServerKeys,
+      null
+    );
+  });
 });
 
 describe('PUT /settings/plex/servers/:id/library/:libraryId', () => {
@@ -319,6 +477,22 @@ describe('PUT /settings/plex/servers/:id/library/:libraryId', () => {
         ['2', false],
       ]
     );
+  });
+});
+
+describe('POST /settings/plex/servers/:id/library/sync', () => {
+  it('answers 404 when the server is removed while libraries are fetched', async () => {
+    const agent = await loginAs('admin@seerr.dev');
+    await agent.post('/settings/plex/servers').send(serverA);
+    mock.method(PlexAPI.prototype, 'getLibraries', async () => {
+      getSettings().plexServers = [];
+      return [];
+    });
+
+    const res = await agent.post('/settings/plex/servers/1/library/sync');
+
+    assert.strictEqual(res.status, 404);
+    assert.strictEqual(getSettings().plexServers.length, 0);
   });
 });
 

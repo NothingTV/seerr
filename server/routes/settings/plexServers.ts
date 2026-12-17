@@ -7,6 +7,7 @@ import {
   loadAdditionalServerOwner,
   nextPlexServerId,
   removeAdditionalPlexServer,
+  removePlexServerKeysFromMedia,
 } from '@server/lib/plexServers';
 import type { AdditionalPlexServer, Library } from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
@@ -91,13 +92,17 @@ plexServerRoutes.get('/', async (_req, res) => {
 });
 
 plexServerRoutes.get('/devices', async (req, res, next) => {
+  if (!req.user) {
+    return next({ status: 500, message: 'User missing from request.' });
+  }
+
   try {
-    const admin = await getRepository(User).findOneOrFail({
+    const admin = await getRepository(User).findOne({
       select: { id: true, plexToken: true },
-      where: { id: req.user?.id },
+      where: { id: req.user.id },
     });
 
-    if (!admin.plexToken) {
+    if (!admin?.plexToken) {
       return next({ status: 400, message: 'PLEX_ACCOUNT_NOT_LINKED' });
     }
 
@@ -208,23 +213,41 @@ plexServerRoutes.put('/:id', async (req, res, next) => {
   const { server, plexToken } = loaded;
 
   try {
-    const { name, machineId } = await probeServer(plexToken, bodyResult.data);
+    const { name, machineId, api } = await probeServer(
+      plexToken,
+      bodyResult.data
+    );
 
     if (isKnownMachineId(machineId, server.id)) {
       return next({ status: 409, message: 'PLEX_SERVER_EXISTS' });
     }
 
-    Object.assign(server, {
+    // Another machine: its rating keys and libraries mean nothing here.
+    const machineChanged = machineId !== server.machineId;
+    let libraries: Library[] | undefined;
+    if (machineChanged) {
+      libraries = await api.fetchSyncedLibraries([]);
+      await removePlexServerKeysFromMedia(server.id);
+    }
+
+    // Look the entry up again: it may have been removed or replaced meanwhile.
+    const current = getAdditionalPlexServer(server.id);
+    if (!current) {
+      return next({ status: 404, message: 'Plex server not found.' });
+    }
+
+    Object.assign(current, {
       name,
       machineId,
       ip: bodyResult.data.ip,
       port: bodyResult.data.port,
       useSsl: bodyResult.data.useSsl,
       webAppUrl: bodyResult.data.webAppUrl,
+      ...(libraries ? { libraries } : {}),
     });
     await getSettings().save();
 
-    return res.status(200).json(server);
+    return res.status(200).json(current);
   } catch (e) {
     logger.error('Something went wrong updating an additional Plex server', {
       label: 'API',
@@ -268,11 +291,22 @@ plexServerRoutes.post('/:id/library/sync', async (req, res, next) => {
       server.libraries
     );
 
-    server.libraries = libraries;
+    // Look the entry up again: it may have been removed or replaced meanwhile.
+    const current = getAdditionalPlexServer(server.id);
+    if (!current) {
+      return next({ status: 404, message: 'Plex server not found.' });
+    }
+
+    current.libraries = libraries;
     await getSettings().save();
 
-    return res.status(200).json(server.libraries);
+    return res.status(200).json(current.libraries);
   } catch (e) {
+    logger.error('Something went wrong syncing Plex libraries', {
+      label: 'API',
+      serverId: server.id,
+      errorMessage: e.message,
+    });
     return next({
       status: e.statusCode ?? 500,
       message: e.errorCode ?? ApiErrorCode.Unknown,
