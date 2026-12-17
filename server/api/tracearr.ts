@@ -1,0 +1,285 @@
+import type { TracearrSettings } from '@server/lib/settings';
+import logger from '@server/logger';
+import { proxyRequestInterceptor } from '@server/utils/customProxyAgent';
+import { userAgentRequestInterceptor } from '@server/utils/userAgent';
+import type { AxiosInstance } from 'axios';
+import axios from 'axios';
+
+export interface TracearrServer {
+  server_id: string;
+  server_name: string;
+  status: string;
+}
+
+export interface TracearrMeasures {
+  plays: number;
+  watch_time_ms: number;
+  unique_users: number;
+}
+
+export interface TracearrMediaStats {
+  media_id: string;
+  windows: Record<
+    'all_time' | 'last_30' | 'last_7',
+    { combined: TracearrMeasures }
+  >;
+}
+
+export interface TracearrWatcher {
+  user: { user_id: string };
+  plays: number;
+}
+
+export interface TracearrMediaIdentity {
+  id: string;
+  media_type: string;
+  tmdb_id: number | null;
+  tvdb_id: number | null;
+}
+
+export interface TracearrAccount {
+  server_type: string;
+  external_user_id: string;
+  username: string;
+  removed_at: string | null;
+}
+
+export interface TracearrIdentity {
+  id: string;
+  username: string;
+  email: string | null;
+  plex_account_id: string | null;
+  accounts: TracearrAccount[];
+}
+
+export interface TracearrUserStats {
+  windows: Record<
+    'all_time' | 'last_30' | 'last_7',
+    { plays: number; watch_time_ms: number }
+  >;
+}
+
+export interface TracearrHistoryRecord {
+  media_type: string;
+  media_id: string | null;
+  show_media_id: string | null;
+  tmdb_id: number | null;
+  started_at: string;
+}
+
+export interface TracearrTopMedia {
+  media_type: 'movie' | 'show';
+  tmdb_id: number | null;
+  plays: number;
+  unique_users: number;
+}
+
+export class TracearrUnavailableError extends Error {
+  constructor(message = 'Unable to connect to Tracearr.') {
+    super(message);
+    this.name = 'TracearrUnavailableError';
+  }
+}
+
+const API_PATH = '/api/v2/public';
+const REQUEST_TIMEOUT_MS = 5000;
+const OUTAGE_LOCK_MS = 60_000;
+const PAGE_SIZE = 100;
+
+const TTL_TITLE = 300;
+const TTL_USER = 300;
+const TTL_USER_LIST = 3600;
+const TTL_TOP_MEDIA = 900;
+const TTL_IDENTITY = 86400;
+
+const cache = new Map<string, { expires: number; value: unknown }>();
+const lockedUntil = new Map<string, number>();
+
+export function resetTracearrState(): void {
+  cache.clear();
+  lockedUntil.clear();
+}
+
+const normaliseBaseUrl = (url: string): string => {
+  let base = url.trim().replace(/\/+$/, '');
+  if (base.endsWith(API_PATH)) {
+    base = base.slice(0, -API_PATH.length).replace(/\/+$/, '');
+  }
+  return `${base}${API_PATH}`;
+};
+
+const statusOf = (e: unknown): number | undefined =>
+  (e as { response?: { status?: number } })?.response?.status;
+
+class TracearrAPI {
+  private axios: AxiosInstance;
+  private baseUrl: string;
+
+  constructor(settings: TracearrSettings) {
+    this.baseUrl = normaliseBaseUrl(settings.url ?? '');
+    this.axios = axios.create({
+      baseURL: this.baseUrl,
+      timeout: REQUEST_TIMEOUT_MS,
+      headers: { Authorization: `Bearer ${settings.apiKey ?? ''}` },
+    });
+    this.axios.interceptors.request.use(proxyRequestInterceptor);
+    this.axios.interceptors.request.use(userAgentRequestInterceptor);
+  }
+
+  public async getServers(): Promise<TracearrServer[]> {
+    const body = await this.request<{ data: TracearrServer[] }>(
+      '/servers',
+      undefined,
+      { honourLock: false }
+    );
+    return body?.data ?? [];
+  }
+
+  public async getMediaStats(ref: string): Promise<TracearrMediaStats | null> {
+    return this.cached(`stats:${ref}`, TTL_TITLE, () =>
+      this.request<TracearrMediaStats>(
+        `/media/${encodeURIComponent(ref)}/stats`
+      )
+    );
+  }
+
+  public async getMediaWatchers(
+    ref: string
+  ): Promise<TracearrWatcher[] | null> {
+    return this.cached(`watchers:${ref}`, TTL_TITLE, async () => {
+      const body = await this.request<{ watchers: TracearrWatcher[] }>(
+        `/media/${encodeURIComponent(ref)}/watchers`,
+        { window: 'all_time' }
+      );
+      return body ? body.watchers : null;
+    });
+  }
+
+  public async getMedia(ref: string): Promise<TracearrMediaIdentity | null> {
+    return this.cached(`media:${ref}`, TTL_IDENTITY, () =>
+      this.request<TracearrMediaIdentity>(`/media/${encodeURIComponent(ref)}`)
+    );
+  }
+
+  public async getUsers(): Promise<TracearrIdentity[]> {
+    return (
+      (await this.cached('users', TTL_USER_LIST, async () => {
+        const users: TracearrIdentity[] = [];
+        let cursor: string | null = null;
+        do {
+          const params: Record<string, unknown> = { pageSize: PAGE_SIZE };
+          if (cursor) {
+            params.cursor = cursor;
+          }
+          const body: {
+            data: TracearrIdentity[];
+            meta?: { nextCursor?: string | null };
+          } | null = await this.request('/users', params);
+          users.push(...(body?.data ?? []));
+          cursor = body?.meta?.nextCursor ?? null;
+        } while (cursor);
+        return users;
+      })) ?? []
+    );
+  }
+
+  public async getUserStats(id: string): Promise<TracearrUserStats | null> {
+    return this.cached(`userstats:${id}`, TTL_USER, () =>
+      this.request<TracearrUserStats>(`/users/${encodeURIComponent(id)}/stats`)
+    );
+  }
+
+  public async getUserHistory(id: string): Promise<TracearrHistoryRecord[]> {
+    return (
+      (await this.cached(`history:${id}`, TTL_USER, async () => {
+        const body = await this.request<{ data: TracearrHistoryRecord[] }>(
+          `/users/${encodeURIComponent(id)}/history`,
+          { pageSize: PAGE_SIZE }
+        );
+        return body?.data ?? [];
+      })) ?? []
+    );
+  }
+
+  public async getTopMedia(
+    mediaType: 'movie' | 'show'
+  ): Promise<TracearrTopMedia[]> {
+    return (
+      (await this.cached(`top:${mediaType}`, TTL_TOP_MEDIA, async () => {
+        const body = await this.request<{ data: TracearrTopMedia[] }>(
+          '/top-media',
+          { media_type: mediaType, days: 30, sort: 'viewers', pageSize: 20 }
+        );
+        return body?.data ?? [];
+      })) ?? []
+    );
+  }
+
+  private assertAvailable(): void {
+    const until = lockedUntil.get(this.baseUrl);
+    if (until !== undefined) {
+      if (Date.now() < until) {
+        throw new TracearrUnavailableError();
+      }
+      lockedUntil.delete(this.baseUrl);
+    }
+  }
+
+  // Results, including "not found" (null), are cached per base URL.
+  private async cached<T>(
+    key: string,
+    ttlSeconds: number,
+    load: () => Promise<T | null>
+  ): Promise<T | null> {
+    this.assertAvailable();
+    const fullKey = `${this.baseUrl}|${key}`;
+    const hit = cache.get(fullKey);
+    if (hit && hit.expires > Date.now()) {
+      return hit.value as T | null;
+    }
+    const value = await load();
+    cache.set(fullKey, { expires: Date.now() + ttlSeconds * 1000, value });
+    return value;
+  }
+
+  // Resolves null on 404. Outages throw TracearrUnavailableError and, unless
+  // the caller opts out, lock the base URL for a minute.
+  private async request<T>(
+    path: string,
+    params?: Record<string, unknown>,
+    options: { honourLock: boolean } = { honourLock: true }
+  ): Promise<T | null> {
+    if (options.honourLock) {
+      this.assertAvailable();
+    }
+    try {
+      const response = await this.axios.get<T>(
+        path,
+        params ? { params } : undefined
+      );
+      return response.data;
+    } catch (e) {
+      const status = statusOf(e);
+      if (status === 404) {
+        return null;
+      }
+      if (status === undefined || status >= 500) {
+        if (options.honourLock) {
+          lockedUntil.set(this.baseUrl, Date.now() + OUTAGE_LOCK_MS);
+        }
+        logger.error('Tracearr is unavailable', {
+          label: 'Tracearr',
+          errorMessage: (e as Error)?.message ?? String(e),
+        });
+        throw new TracearrUnavailableError();
+      }
+      logger.error(`Tracearr request failed with status ${status}`, {
+        label: 'Tracearr',
+        path,
+      });
+      throw new Error(`Tracearr request failed with status ${status}`);
+    }
+  }
+}
+
+export default TracearrAPI;

@@ -77,6 +77,12 @@ export interface TautulliSettings {
   externalUrl?: string;
 }
 
+export interface TracearrSettings {
+  url?: string;
+  apiKey?: string;
+  externalUrl?: string;
+}
+
 export interface DVRSettings {
   id: number;
   name: string;
@@ -397,6 +403,7 @@ export interface AllSettings {
   plexServerSeq: number;
   jellyfin: JellyfinSettings;
   tautulli: TautulliSettings;
+  tracearr: TracearrSettings;
   radarr: RadarrSettings[];
   sonarr: SonarrSettings[];
   public: PublicSettings;
@@ -473,6 +480,7 @@ class Settings {
       plexServers: [],
       plexServerSeq: 0,
       tautulli: {},
+      tracearr: {},
       metadataSettings: {
         tv: MetadataProviderType.TMDB,
         anime: MetadataProviderType.TMDB,
@@ -689,6 +697,14 @@ class Settings {
 
   set tautulli(data: TautulliSettings) {
     this.data.tautulli = mergeSettings(this.data.tautulli, data);
+  }
+
+  get tracearr(): TracearrSettings {
+    return this.data.tracearr;
+  }
+
+  set tracearr(data: TracearrSettings) {
+    this.data.tracearr = mergeSettings(this.data.tracearr, data);
   }
 
   get metadataSettings(): MetadataSettings {
