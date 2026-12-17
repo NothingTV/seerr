@@ -36,13 +36,14 @@ const messages = defineMessages('components.Settings.PlexServerModal', {
   validationPortRequired: 'You must provide a valid port number',
   validationUrl: 'You must provide a valid URL',
   accountNotLinked:
-    'Additional Plex servers are accessed with your own Plex account. Link your Plex account in your profile first, then come back to add a server.',
-  accountNotLinkedAction: 'Go to linked accounts',
+    'Additional Plex servers are accessed with your own Plex account. <LinkedAccountsLink>Link your Plex account</LinkedAccountsLink> in your profile first, then come back to add a server.',
   devicesFailure: 'Failed to retrieve your Plex servers.',
   toastAddSuccess: 'Plex server added successfully!',
   toastEditSuccess: 'Plex server saved successfully!',
   toastFailure: 'Failed to connect to the Plex server.',
   toastAlreadyExists: 'This server is already registered.',
+  toastOwnerNotLinked:
+    "Unable to connect with the owner's Plex account: the owner no longer exists or has not linked a Plex account.",
 });
 
 interface PlexServerModalProps {
@@ -97,6 +98,7 @@ const PlexServerModal = ({ server, onClose, onSave }: PlexServerModalProps) => {
       .required(intl.formatMessage(messages.validationHostnameRequired)),
     port: Yup.number()
       .typeError(intl.formatMessage(messages.validationPortRequired))
+      .integer(intl.formatMessage(messages.validationPortRequired))
       .nullable()
       .required(intl.formatMessage(messages.validationPortRequired)),
     webAppUrl: Yup.string()
@@ -154,7 +156,10 @@ const PlexServerModal = ({ server, onClose, onSave }: PlexServerModalProps) => {
               intl.formatMessage(
                 e?.response?.status === 409
                   ? messages.toastAlreadyExists
-                  : messages.toastFailure
+                  : isEdit &&
+                      e?.response?.data?.message === 'PLEX_ACCOUNT_NOT_LINKED'
+                    ? messages.toastOwnerNotLinked
+                    : messages.toastFailure
               ),
               { autoDismiss: true, appearance: 'error' }
             );
@@ -181,8 +186,8 @@ const PlexServerModal = ({ server, onClose, onSave }: PlexServerModalProps) => {
                   ? intl.formatMessage(globalMessages.save)
                   : intl.formatMessage(messages.add)
             }
-            okDisabled={isSubmitting || !isValid || accountNotLinked}
-            onOk={() => handleSubmit()}
+            okDisabled={isSubmitting || !isValid}
+            onOk={accountNotLinked ? undefined : () => handleSubmit()}
             title={intl.formatMessage(
               isEdit ? messages.editServer : messages.createServer
             )}
@@ -190,15 +195,17 @@ const PlexServerModal = ({ server, onClose, onSave }: PlexServerModalProps) => {
             {accountNotLinked ? (
               <Alert
                 type="warning"
-                title={intl.formatMessage(messages.accountNotLinked)}
-              >
-                <Link
-                  href="/profile/settings/linked-accounts"
-                  className="text-white hover:underline"
-                >
-                  {intl.formatMessage(messages.accountNotLinkedAction)}
-                </Link>
-              </Alert>
+                title={intl.formatMessage(messages.accountNotLinked, {
+                  LinkedAccountsLink: (msg: React.ReactNode) => (
+                    <Link
+                      href="/profile/settings/linked-accounts"
+                      className="text-white transition duration-300 hover:underline"
+                    >
+                      {msg}
+                    </Link>
+                  ),
+                })}
+              />
             ) : (
               <div className="mb-6">
                 {!isEdit && devicesError && (

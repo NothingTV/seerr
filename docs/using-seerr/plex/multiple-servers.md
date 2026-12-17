@@ -61,7 +61,7 @@ You can start a scan under **Settings → Plex → Manual Library Scan** or wait
 
 **Home server.** On login or import Seerr picks the home server. A user who has access to the main server gets the main server, otherwise the additional server with the lowest ID. The owner of an additional server has that server as home server. An existing home server is kept as long as the user still has access to it.
 
-An administrator can change the home server under **Users → (user) → General → Plex Server**. The field is only shown while at least one additional server exists. **None** means the user gets no Plex links at all.
+An administrator can change the home server under **Users → (user) → General → Plex Server**. The field is only shown while at least one additional server exists. **None** means the user gets no Plex links at all. This holds until the user's next Plex sign-in or import, when Seerr picks a server again if the user has access to one.
 
 ## Plex Links
 
@@ -78,4 +78,4 @@ The **Play on Plex** link (web and iOS) points to the home server of the signed-
 
 - **"Failed to retrieve your Plex servers" in the add dialog:** plex.tv could not be reached or the token of your account is no longer valid. Sign in with Plex again, or relink your account.
 - **Users of the second server get no Play button:** check that the server's libraries are enabled, run a scan and check the home server of the user.
-- **Check the logs** under **Settings → Logs** and look for the labels `Plex Servers` and `Plex Key Scan`.
+- **Check the logs** under **Settings → Logs** and look for the labels `Plex Servers`, `Plex Key Scan (<server id>)` for the key scan of an additional server, and `Plex Scan` for the line logged when a key scan fails.

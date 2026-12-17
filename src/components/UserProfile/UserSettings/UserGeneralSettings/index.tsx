@@ -73,7 +73,8 @@ const messages = defineMessages(
       'Automatically request movies on your <PlexWatchlistSupportLink>Plex Watchlist</PlexWatchlistSupportLink>',
     plexwatchlistsyncseries: 'Auto-Request Series',
     plexServer: 'Plex Server',
-    plexServerTip: "The Plex server this user's links point to",
+    plexServerTip:
+      "The Plex server this user's links point to. None holds until the user's next Plex sign-in or import, when Seerr picks a server again if the user has access to one.",
     plexServerNone: 'None',
     plexwatchlistsyncseriestip:
       'Automatically request series on your <PlexWatchlistSupportLink>Plex Watchlist</PlexWatchlistSupportLink>',
