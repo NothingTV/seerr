@@ -31,6 +31,21 @@ import Issue from './Issue';
 import { MediaRequest } from './MediaRequest';
 import Season from './Season';
 
+export type PlexServerKeys = Record<
+  number,
+  { ratingKey?: string; ratingKey4k?: string }
+>;
+
+export type PlexServerUrls = Record<
+  number,
+  {
+    mediaUrl?: string;
+    mediaUrl4k?: string;
+    iOSPlexUrl?: string;
+    iOSPlexUrl4k?: string;
+  }
+>;
+
 @Entity()
 @Index(['tmdbId', 'mediaType'])
 class Media {
@@ -233,6 +248,29 @@ class Media {
   })
   public plexRatingKeys?: string[] | null;
 
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: {
+      from: (value: string | null): PlexServerKeys | null => {
+        if (value == null) {
+          return null;
+        }
+        try {
+          const parsed = JSON.parse(value);
+          return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? parsed
+            : null;
+        } catch {
+          return null;
+        }
+      },
+      to: (value: PlexServerKeys | null): string | null =>
+        value == null ? null : JSON.stringify(value),
+    },
+  })
+  public plexServerKeys?: PlexServerKeys | null;
+
   @Column({ nullable: true, type: 'varchar' })
   public jellyfinMediaId?: string | null;
 
@@ -250,6 +288,8 @@ class Media {
 
   public iOSPlexUrl?: string;
   public iOSPlexUrl4k?: string;
+
+  public plexServerUrls?: PlexServerUrls;
 
   public tautulliUrl?: string;
   public tautulliUrl4k?: string;
@@ -288,12 +328,59 @@ class Media {
     ];
   }
 
+  /** Returns true if anything changed. */
+  public setPlexServerKey(
+    serverId: number,
+    ratingKey: string,
+    is4k: boolean
+  ): boolean {
+    const field = is4k ? 'ratingKey4k' : 'ratingKey';
+    if (this.plexServerKeys?.[serverId]?.[field] === ratingKey) {
+      return false;
+    }
+
+    this.plexServerKeys = {
+      ...this.plexServerKeys,
+      [serverId]: { ...this.plexServerKeys?.[serverId], [field]: ratingKey },
+    };
+    return true;
+  }
+
+  /** Removes all keys of a server; an emptied map becomes null. Returns true if anything changed. */
+  public removePlexServerKeys(serverId: number): boolean {
+    if (!this.plexServerKeys || !(serverId in this.plexServerKeys)) {
+      return false;
+    }
+
+    const rest = { ...this.plexServerKeys };
+    delete rest[serverId];
+    this.plexServerKeys = Object.keys(rest).length > 0 ? rest : null;
+    return true;
+  }
+
+  private clearPlexServerKeyField(field: 'ratingKey' | 'ratingKey4k'): void {
+    if (!this.plexServerKeys) {
+      return;
+    }
+
+    const next: PlexServerKeys = {};
+    for (const [id, keys] of Object.entries(this.plexServerKeys)) {
+      const rest = { ...keys };
+      delete rest[field];
+      if (Object.keys(rest).length > 0) {
+        next[Number(id)] = rest;
+      }
+    }
+    this.plexServerKeys = Object.keys(next).length > 0 ? next : null;
+  }
+
   public resetServiceData(is4k?: boolean): void {
     if (is4k === undefined || !is4k) {
       this.serviceId = null;
       this.externalServiceId = null;
       this.externalServiceSlug = null;
       this.ratingKey = null;
+      this.clearPlexServerKeyField('ratingKey');
       this.jellyfinMediaId = null;
     }
     if (is4k === undefined || is4k) {
@@ -301,10 +388,12 @@ class Media {
       this.externalServiceId4k = null;
       this.externalServiceSlug4k = null;
       this.ratingKey4k = null;
+      this.clearPlexServerKeyField('ratingKey4k');
       this.jellyfinMediaId4k = null;
     }
     if (is4k === undefined) {
       this.plexRatingKeys = null;
+      this.plexServerKeys = null;
     }
   }
 
@@ -340,6 +429,33 @@ class Media {
         if (tautulliUrl) {
           this.tautulliUrl4k = `${tautulliUrl}/info?rating_key=${this.ratingKey4k}`;
         }
+      }
+
+      const serverUrls: PlexServerUrls = {};
+      for (const server of getSettings().plexServers) {
+        const keys = this.plexServerKeys?.[server.id];
+        if (!keys) {
+          continue;
+        }
+
+        const base = server.webAppUrl
+          ? server.webAppUrl
+          : 'https://app.plex.tv/desktop';
+        const urls: PlexServerUrls[number] = {};
+
+        if (this.ratingKey && keys.ratingKey) {
+          urls.mediaUrl = `${base}#!/server/${server.machineId}/details?key=%2Flibrary%2Fmetadata%2F${keys.ratingKey}`;
+          urls.iOSPlexUrl = `plex://preplay/?metadataKey=%2Flibrary%2Fmetadata%2F${keys.ratingKey}&server=${server.machineId}`;
+        }
+        if (this.ratingKey4k && keys.ratingKey4k) {
+          urls.mediaUrl4k = `${base}#!/server/${server.machineId}/details?key=%2Flibrary%2Fmetadata%2F${keys.ratingKey4k}`;
+          urls.iOSPlexUrl4k = `plex://preplay/?metadataKey=%2Flibrary%2Fmetadata%2F${keys.ratingKey4k}&server=${server.machineId}`;
+        }
+
+        serverUrls[server.id] = urls;
+      }
+      if (Object.keys(serverUrls).length > 0) {
+        this.plexServerUrls = serverUrls;
       }
     } else {
       const pageName =
