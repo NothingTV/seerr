@@ -44,6 +44,18 @@ export interface PlexSettings {
   webAppUrl?: string;
 }
 
+export interface AdditionalPlexServer {
+  id: number;
+  name: string;
+  machineId: string;
+  ip: string;
+  port: number;
+  useSsl?: boolean;
+  webAppUrl?: string;
+  libraries: Library[];
+  ownerUserId: number;
+}
+
 export interface JellyfinSettings {
   name: string;
   ip: string;
@@ -381,6 +393,8 @@ export interface AllSettings {
   vapidPrivate: string;
   main: MainSettings;
   plex: PlexSettings;
+  plexServers: AdditionalPlexServer[];
+  plexServerSeq: number;
   jellyfin: JellyfinSettings;
   tautulli: TautulliSettings;
   radarr: RadarrSettings[];
@@ -456,6 +470,8 @@ class Settings {
         serverId: '',
         apiKey: '',
       },
+      plexServers: [],
+      plexServerSeq: 0,
       tautulli: {},
       metadataSettings: {
         tv: MetadataProviderType.TMDB,
@@ -684,6 +700,22 @@ class Settings {
       this.data.metadataSettings,
       data
     );
+  }
+
+  get plexServers(): AdditionalPlexServer[] {
+    return this.data.plexServers;
+  }
+
+  set plexServers(data: AdditionalPlexServer[]) {
+    this.data.plexServers = data;
+  }
+
+  get plexServerSeq(): number {
+    return this.data.plexServerSeq;
+  }
+
+  set plexServerSeq(data: number) {
+    this.data.plexServerSeq = data;
   }
 
   get radarr(): RadarrSettings[] {
