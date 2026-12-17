@@ -651,6 +651,18 @@ router.delete<{ id: string }>(
         });
       }
 
+      if (
+        getSettings().plexServers.some(
+          (server) => server.ownerUserId === user.id
+        )
+      ) {
+        return next({
+          status: 400,
+          message:
+            'This user owns an additional Plex server. Remove the server first.',
+        });
+      }
+
       const requestRepository = getRepository(MediaRequest);
 
       /**

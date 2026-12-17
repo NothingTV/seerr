@@ -346,6 +346,61 @@ components:
         - id
         - name
         - enabled
+    PlexAdditionalServer:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: 'Friend Server'
+        machineId:
+          type: string
+          example: '1234123412341234'
+        ip:
+          type: string
+          example: '127.0.0.1'
+        port:
+          type: integer
+          example: 32400
+        useSsl:
+          type: boolean
+          nullable: true
+        webAppUrl:
+          type: string
+          nullable: true
+        libraries:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlexLibrary'
+        ownerUserId:
+          type: integer
+          example: 1
+      required:
+        - id
+        - name
+        - machineId
+        - ip
+        - port
+        - libraries
+        - ownerUserId
+    PlexAdditionalServerInput:
+      type: object
+      properties:
+        ip:
+          type: string
+          example: '127.0.0.1'
+        port:
+          type: integer
+          example: 32400
+        useSsl:
+          type: boolean
+        webAppUrl:
+          type: string
+      required:
+        - ip
+        - port
     PlexSettings:
       type: object
       properties:
@@ -2687,6 +2742,182 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/PlexDevice'
+  /settings/plex/servers:
+    get:
+      summary: Get additional Plex servers
+      description: Returns all additional Plex servers with their owner. Requires the `ADMIN` permission.
+      tags:
+        - settings
+      responses:
+        '200':
+          description: Additional Plex servers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - $ref: '#/components/schemas/PlexAdditionalServer'
+                    - type: object
+                      properties:
+                        owner:
+                          type: object
+                          nullable: true
+                          properties:
+                            id:
+                              type: integer
+                            displayName:
+                              type: string
+    post:
+      summary: Add an additional Plex server
+      description: |
+        Tests the connection with the logged in admin's Plex token, reads name and machine id,
+        imports the libraries (all disabled) and makes the admin the server's owner.
+      tags:
+        - settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlexAdditionalServerInput'
+      responses:
+        '201':
+          description: Server added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlexAdditionalServer'
+        '400':
+          description: Invalid body, or `PLEX_ACCOUNT_NOT_LINKED` when the admin has no Plex token
+        '409':
+          description: '`PLEX_SERVER_EXISTS`: the machine id is already configured'
+        '500':
+          description: Unable to connect to Plex
+  /settings/plex/servers/devices:
+    get:
+      summary: Get the Plex servers of the logged in admin
+      description: Same result as `/settings/plex/devices/servers`, but for the logged in admin's Plex account.
+      tags:
+        - settings
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlexDevice'
+        '400':
+          description: '`PLEX_ACCOUNT_NOT_LINKED`: the admin has no Plex token'
+  /settings/plex/servers/{serverId}:
+    parameters:
+      - in: path
+        name: serverId
+        required: true
+        schema:
+          type: integer
+    put:
+      summary: Update an additional Plex server
+      description: Tests the connection with the owner's Plex token and updates name, machine id and connection settings.
+      tags:
+        - settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlexAdditionalServerInput'
+      responses:
+        '200':
+          description: Server updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlexAdditionalServer'
+        '400':
+          description: Invalid body, or `PLEX_ACCOUNT_NOT_LINKED` when the owner is missing or has no Plex token
+        '404':
+          description: Server not found
+        '409':
+          description: '`PLEX_SERVER_EXISTS`: the machine id belongs to another configured server'
+        '500':
+          description: Unable to connect to Plex
+    delete:
+      summary: Remove an additional Plex server
+      description: Removes the server, its rating keys from all media and resets the home server of affected users.
+      tags:
+        - settings
+      responses:
+        '204':
+          description: Server removed
+        '404':
+          description: Server not found
+  /settings/plex/servers/{serverId}/library/sync:
+    post:
+      summary: Sync libraries of an additional Plex server
+      description: Syncs the libraries with the server using the owner's Plex token. Enabled flags are preserved.
+      tags:
+        - settings
+      parameters:
+        - in: path
+          name: serverId
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Plex libraries returned
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlexLibrary'
+        '400':
+          description: '`PLEX_ACCOUNT_NOT_LINKED`: the owner is missing or has no Plex token'
+        '404':
+          description: Server not found
+  /settings/plex/servers/{serverId}/library/{libraryId}:
+    put:
+      summary: Update a library of an additional Plex server
+      tags:
+        - settings
+      parameters:
+        - in: path
+          name: serverId
+          required: true
+          schema:
+            type: integer
+        - in: path
+          name: libraryId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - enabled
+              properties:
+                enabled:
+                  type: boolean
+                  example: true
+      responses:
+        '200':
+          description: Plex library returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlexLibrary'
+        '400':
+          description: Invalid request body
+        '404':
+          description: Server or library does not exist
   /settings/plex/users:
     get:
       summary: Get Plex users
@@ -4653,6 +4884,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+        '400':
+          description: The user owns an additional Plex server; remove the server first
   /user/jellyfin/{jellyfinUserId}:
     get:
       summary: Get user by Jellyfin user ID

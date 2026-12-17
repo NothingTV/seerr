@@ -8,7 +8,10 @@ import { getRepository } from '@server/datasource';
 import Media from '@server/entity/Media';
 import { MediaRequest } from '@server/entity/MediaRequest';
 import { User } from '@server/entity/User';
-import type { PlexConnection } from '@server/interfaces/api/plexInterfaces';
+import type {
+  PlexConnection,
+  PlexDevice,
+} from '@server/interfaces/api/plexInterfaces';
 import type {
   LogMessage,
   LogsResultsResponse,
@@ -44,12 +47,14 @@ import { URL } from 'url';
 import { z } from 'zod';
 import metadataRoutes from './metadata';
 import notificationRoutes from './notifications';
+import plexServerRoutes from './plexServers';
 import radarrRoutes from './radarr';
 import sonarrRoutes from './sonarr';
 
 const settingsRoutes = Router();
 
 settingsRoutes.use('/notifications', notificationRoutes);
+settingsRoutes.use('/plex/servers', plexServerRoutes);
 settingsRoutes.use('/radarr', radarrRoutes);
 settingsRoutes.use('/sonarr', sonarrRoutes);
 settingsRoutes.use('/discover', discoverSettingRoutes);
@@ -159,6 +164,69 @@ settingsRoutes.post('/plex', async (req, res, next) => {
   return res.status(200).json(settings.plex);
 });
 
+/**
+ * Lists the Plex servers owned by the account behind plexToken, each
+ * connection tested for reachability.
+ */
+export async function listOwnedPlexDevices(
+  plexToken: string
+): Promise<PlexDevice[]> {
+  const settings = getSettings();
+  const devices = (await new PlexTvAPI(plexToken).getDevices()).filter(
+    (device) => device.provides.includes('server') && device.owned
+  );
+
+  await Promise.all(
+    devices.map(async (device) => {
+      const plexDirectConnections: PlexConnection[] = [];
+
+      device.connection.forEach((connection) => {
+        const url = new URL(connection.uri);
+
+        if (url.hostname !== connection.address) {
+          const plexDirectConnection = { ...connection };
+          plexDirectConnection.address = url.hostname;
+          plexDirectConnections.push(plexDirectConnection);
+
+          // Connect to IP addresses over HTTP
+          connection.protocol = 'http';
+        }
+      });
+
+      plexDirectConnections.forEach((plexDirectConnection) => {
+        device.connection.push(plexDirectConnection);
+      });
+
+      await Promise.all(
+        device.connection.map(async (connection) => {
+          const plexDeviceSettings = {
+            ...settings.plex,
+            ip: connection.address,
+            port: connection.port,
+            useSsl: connection.protocol === 'https',
+          };
+          const plexClient = new PlexAPI({
+            plexToken,
+            plexSettings: plexDeviceSettings,
+            timeout: 5000,
+          });
+
+          try {
+            await plexClient.getStatus();
+            connection.status = 200;
+            connection.message = 'OK';
+          } catch (e) {
+            connection.status = 500;
+            connection.message = e.message.split(':')[0];
+          }
+        })
+      );
+    })
+  );
+
+  return devices;
+}
+
 settingsRoutes.get('/plex/devices/servers', async (req, res, next) => {
   const userRepository = getRepository(User);
   try {
@@ -166,63 +234,10 @@ settingsRoutes.get('/plex/devices/servers', async (req, res, next) => {
       select: { id: true, plexToken: true },
       where: { id: 1 },
     });
-    const plexTvClient = admin.plexToken
-      ? new PlexTvAPI(admin.plexToken)
-      : null;
-    const devices = (await plexTvClient?.getDevices())?.filter((device) => {
-      return device.provides.includes('server') && device.owned;
-    });
-    const settings = getSettings();
-
-    if (devices) {
-      await Promise.all(
-        devices.map(async (device) => {
-          const plexDirectConnections: PlexConnection[] = [];
-
-          device.connection.forEach((connection) => {
-            const url = new URL(connection.uri);
-
-            if (url.hostname !== connection.address) {
-              const plexDirectConnection = { ...connection };
-              plexDirectConnection.address = url.hostname;
-              plexDirectConnections.push(plexDirectConnection);
-
-              // Connect to IP addresses over HTTP
-              connection.protocol = 'http';
-            }
-          });
-
-          plexDirectConnections.forEach((plexDirectConnection) => {
-            device.connection.push(plexDirectConnection);
-          });
-
-          await Promise.all(
-            device.connection.map(async (connection) => {
-              const plexDeviceSettings = {
-                ...settings.plex,
-                ip: connection.address,
-                port: connection.port,
-                useSsl: connection.protocol === 'https',
-              };
-              const plexClient = new PlexAPI({
-                plexToken: admin.plexToken,
-                plexSettings: plexDeviceSettings,
-                timeout: 5000,
-              });
-
-              try {
-                await plexClient.getStatus();
-                connection.status = 200;
-                connection.message = 'OK';
-              } catch (e) {
-                connection.status = 500;
-                connection.message = e.message.split(':')[0];
-              }
-            })
-          );
-        })
-      );
-    }
+    // Without a linked Plex account the response stays undefined (empty body), as before.
+    const devices = admin.plexToken
+      ? await listOwnedPlexDevices(admin.plexToken)
+      : undefined;
     return res.status(200).json(devices);
   } catch (e) {
     logger.error('Something went wrong retrieving Plex server list', {

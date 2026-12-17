@@ -1,5 +1,6 @@
 import PlexTvAPI from '@server/api/plextv';
 import { getRepository } from '@server/datasource';
+import Media from '@server/entity/Media';
 import { User } from '@server/entity/User';
 import type { AdditionalPlexServer } from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
@@ -59,11 +60,45 @@ export function nextPlexServerId(): number {
   return settings.plexServerSeq;
 }
 
-function loadServerOwner(server: PlexServerInfo): Promise<User | null> {
+function loadServerOwner(
+  server: Pick<PlexServerInfo, 'ownerUserId'>
+): Promise<User | null> {
   return getRepository(User).findOne({
     select: { id: true, plexId: true, plexToken: true },
     where: { id: server.ownerUserId },
   });
+}
+
+/** Loads an additional server's owner with plexToken, or null if missing. */
+export function loadAdditionalServerOwner(
+  server: AdditionalPlexServer
+): Promise<User | null> {
+  return loadServerOwner(server);
+}
+
+/**
+ * Removes the entry, drops its keys from all media rows and resets
+ * plexServerId of affected users to null.
+ */
+export async function removeAdditionalPlexServer(id: number): Promise<void> {
+  const settings = getSettings();
+  settings.plexServers = settings.plexServers.filter((s) => s.id !== id);
+  await settings.save();
+
+  const mediaRepository = getRepository(Media);
+  const rows = await mediaRepository
+    .createQueryBuilder('media')
+    .where('media.plexServerKeys IS NOT NULL')
+    .getMany();
+  const changed = rows.filter((media) => media.removePlexServerKeys(id));
+  if (changed.length > 0) {
+    await mediaRepository.save(changed, { chunk: 100 });
+  }
+
+  await getRepository(User).update(
+    { plexServerId: id },
+    { plexServerId: null }
+  );
 }
 
 async function hasAccessToServer(
