@@ -257,6 +257,10 @@ class TracearrAPI {
         path,
         params ? { params } : undefined
       );
+      if (typeof response.data !== 'object' || response.data === null) {
+        // e.g. an HTML login page served by a proxy with status 200
+        throw new Error('Tracearr returned a malformed response');
+      }
       return response.data;
     } catch (e) {
       const status = statusOf(e);

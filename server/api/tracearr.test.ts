@@ -145,6 +145,20 @@ describe('TracearrAPI', () => {
     assert.equal(get.mock.calls.length, 2);
   });
 
+  it('treats a non-json 200 body as an outage', async () => {
+    const api = new TracearrAPI(settings);
+    const get = stubGet(api, async () => ({ data: '<html>login</html>' }));
+    await assert.rejects(
+      api.getMediaStats('movie:tmdb:1'),
+      TracearrUnavailableError
+    );
+    await assert.rejects(
+      api.getMediaStats('movie:tmdb:1'),
+      TracearrUnavailableError
+    );
+    assert.equal(get.mock.calls.length, 1);
+  });
+
   it('requests top media for 30 days by viewers', async () => {
     const api = new TracearrAPI(settings);
     const get = stubGet(api, async () => ({ data: { data: [] } }));
