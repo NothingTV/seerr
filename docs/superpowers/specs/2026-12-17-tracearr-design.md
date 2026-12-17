@@ -120,7 +120,8 @@ Eine neue Datei `server/api/tracearr.ts` kapselt die Aufrufe:
 | Zuschauer zum Titel | `GET /media/{ref}/watchers` (Fenster `all_time`) |
 | Nutzerliste | `GET /users`, alle Seiten, `pageSize=100` |
 | Zahlen zum Nutzer | `GET /users/{id}/stats` |
-| Verlauf des Nutzers | `GET /users/{id}/history` |
+| Verlauf des Nutzers | `GET /users/{id}/history`, `pageSize=100` |
+| Serie zu einer Episode | `GET /media/{id}` |
 | Meistgesehen | `GET /top-media` |
 
 Jeder Aufruf hat ein Zeitlimit von 5 Sekunden. Zwischengespeichert wird im
@@ -143,14 +144,30 @@ Tracearr kennt Personen als „Identitäten“ mit eigener ID und kann nicht
 nach Plex-Konto suchen. Seerr holt deshalb die ganze Nutzerliste und baut
 daraus eine Zuordnung zwischen Tracearr-Identität und Plex-Konto-ID.
 
-Eine Identität gehört zu einem Seerr-Nutzer, wenn dessen `plexId` gleich
-ihrem `plex_account_id` ist oder gleich der `external_user_id` eines ihrer
-Plex-Konten, das nicht entfernt wurde (`removed_at` leer). Der Wert `1` als
-`external_user_id` zählt nicht: So führt Plex den Besitzer auf seinem
-eigenen Server, und bei zwei Servern wäre er doppeldeutig.
+Eine Identität gehört zu einem Seerr-Nutzer, wenn eine dieser Regeln
+greift. Die frühere Regel hat Vorrang:
 
-Passen mehrere Identitäten zu einem Seerr-Nutzer, gewinnt die mit
-passendem `plex_account_id`, sonst die erste in Tracearrs Reihenfolge.
+1. `plexId` des Nutzers ist gleich `plex_account_id` der Identität.
+2. `plexId` ist gleich der `external_user_id` eines ihrer Plex-Konten, das
+   nicht entfernt wurde (`removed_at` leer).
+3. `plexId` ist gleich der `external_user_id` eines entfernten Plex-Kontos.
+4. Besitzer-Regel: Die Identität hat ein Plex-Konto mit
+   `external_user_id` `1`, und dessen `username` ist gleich dem
+   `plexUsername` des Nutzers oder die `email` der Identität ist gleich
+   der E-Mail des Nutzers. Verglichen wird ohne Rücksicht auf Groß- und
+   Kleinschreibung.
+
+Der Wert `1` als `external_user_id` zählt in den Regeln 2 und 3 nicht: So
+führt Plex den Besitzer auf seinem eigenen Server, und bei zwei Servern
+wäre er doppeldeutig. Dafür gibt es Regel 4.
+
+An der Zielinstanz (Tracearr v3.3.3, zwei Plex-Server, 73 Identitäten,
+abgefragt am 2026-12-17) ist `plex_account_id` bei allen Identitäten leer.
+Getragen wird der Abgleich dort von Regel 2. Die beiden Besitzer sind nur
+über Regel 3 oder 4 zu finden.
+
+Passen mehrere Identitäten zu einem Seerr-Nutzer, gewinnt die mit der
+früheren Regel, bei Gleichstand die erste in Tracearrs Reihenfolge.
 Zusammengezählt wird nicht. Passen mehrere Seerr-Nutzer zu einer Identität,
 gehören alle zu ihr.
 
@@ -190,9 +207,13 @@ Tracearr:
 
 - `playCount`: `all_time.plays` der zugeordneten Identität.
 - `recentlyWatched`: aus dem Verlauf der Identität die zuletzt gesehenen
-  Titel, jeder Titel einmal, neueste zuerst, höchstens 20. Episoden zählen
-  für ihre Serie. Es erscheinen nur Titel, die Seerr als Medium kennt;
-  gesucht wird über TMDB-Nummer und Medientyp.
+  Titel, jeder Titel einmal, neueste zuerst, höchstens 20. Gelesen wird
+  eine Seite mit den 100 jüngsten Wiedergaben; ergeben die weniger als 20
+  Titel, bleibt es bei weniger. Episoden zählen für ihre Serie. Ein
+  Episodeneintrag trägt die TMDB-Nummer der Episode, nicht der Serie; die
+  Serie wird über `show_media_id` und `GET /media/{id}` aufgelöst und das
+  Ergebnis 24 Stunden zwischengespeichert. Es erscheinen nur Titel, die
+  Seerr als Medium kennt; gesucht wird über TMDB-Nummer und Medientyp.
 
 Hat der Nutzer keine Identität, ist die Antwort `playCount: 0` und eine
 leere Liste.
@@ -249,8 +270,8 @@ hängen oder als Ganzes mit Fehler enden.
 
 - Anbindung: Kopfzeile, seitenweises Lesen der Nutzerliste, Zeitlimit,
   Zwischenspeicher, Sperre nach einem Ausfall.
-- Nutzerzuordnung: Treffer über `plex_account_id`, über
-  `external_user_id`, `1` wird ignoriert, entfernte Konten zählen nicht.
+- Nutzerzuordnung: je ein Fall pro Regel 1 bis 4, Vorrang der Regeln,
+  `1` zählt in Regel 2 und 3 nicht.
 - `watch_data` am Titel und im Profil: mit Tracearr, ohne Tracearr
   (Tautulli-Weg unverändert), unbekannter Titel, Nutzer ohne Identität,
   Tracearr nicht erreichbar.
@@ -259,19 +280,19 @@ hängen oder als Ganzes mit Fehler enden.
 - Einstellungen: Speichern mit und ohne erreichbares Tracearr, nur Admins,
   Schlüssel nicht in den öffentlichen Einstellungen.
 
-Getestet wird gegen nachgestellte Antworten nach Tracearrs
-Schnittstellenbeschreibung. Eine laufende Tracearr-Instanz steht beim Bau
-nicht zur Verfügung.
+Die Tests laufen gegen nachgestellte Antworten. Deren Form stammt aus
+echten Antworten der Zielinstanz vom 2026-12-17; Namen, E-Mail-Adressen,
+IDs und Titel werden für die Testdaten durch erfundene ersetzt. Echte
+Daten der Instanz und der API-Schlüssel gehören nicht ins Repository.
+
+An der Zielinstanz bestätigt: alle Aufrufe der Tabelle oben, 401 bei
+fehlendem oder falschem Schlüssel, 404 bei unbekanntem Titel und bei
+falschem Medientyp, dieselbe Serie über TMDB- und TVDB-Nummer, TMDB-Nummer
+bei allen Einträgen von `top-media` und im Verlauf, Verlauf neueste zuerst.
 
 ## Dem Bauenden überlassen
 
 - Aufbau der Dateien und Hilfsfunktionen, Namen, Art des Zwischenspeichers.
-- Ob ein Verlaufseintrag einer Episode die TMDB-Nummer der Serie trägt oder
-  die der Episode. Trägt er die der Episode, wird die Serie über
-  `show_media_id` und `GET /media/{id}` aufgelöst und das Ergebnis
-  zwischengespeichert.
-- Wie viele Verlaufseinträge geholt werden, um 20 verschiedene Titel zu
-  bekommen (Vorschlag: eine Seite mit 100).
 - Genaue Stelle der Reihe in der Reihenfolge bestehender Installationen.
 
 ## Abnahme
@@ -289,5 +310,6 @@ nicht zur Verfügung.
 6. Falsche Adresse oder falscher Schlüssel werden beim Speichern
    abgelehnt.
 
-Die Punkte 2 bis 4 lassen sich erst gegen eine laufende Tracearr-Instanz
-mit beiden Servern wirklich prüfen.
+Die Punkte 2 bis 4 werden am Ende zusätzlich gegen die Zielinstanz
+geprüft, lesend und mit dem Schlüssel aus der Umgebung, nicht aus dem
+Repository.
