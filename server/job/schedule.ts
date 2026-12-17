@@ -8,7 +8,7 @@ import {
   jellyfinFullScanner,
   jellyfinRecentScanner,
 } from '@server/lib/scanners/jellyfin';
-import { plexFullScanner, plexRecentScanner } from '@server/lib/scanners/plex';
+import { plexScanRunner } from '@server/lib/scanners/plex/runner';
 import { radarrScanner } from '@server/lib/scanners/radarr';
 import { sonarrScanner } from '@server/lib/scanners/sonarr';
 import type { JobId } from '@server/lib/settings';
@@ -52,11 +52,11 @@ export const startJobs = (): void => {
           logger.info('Starting scheduled job: Plex Recently Added Scan', {
             label: 'Jobs',
           });
-          plexRecentScanner.run();
+          plexScanRunner.run(true);
         }
       ),
-      running: () => plexRecentScanner.status().running,
-      cancelFn: () => plexRecentScanner.cancel(),
+      running: () => plexScanRunner.running(true),
+      cancelFn: () => plexScanRunner.cancel(true),
     });
 
     // Run full plex scan every 24 hours
@@ -70,10 +70,10 @@ export const startJobs = (): void => {
         logger.info('Starting scheduled job: Plex Full Library Scan', {
           label: 'Jobs',
         });
-        plexFullScanner.run();
+        plexScanRunner.run(false);
       }),
-      running: () => plexFullScanner.status().running,
-      cancelFn: () => plexFullScanner.cancel(),
+      running: () => plexScanRunner.running(false),
+      cancelFn: () => plexScanRunner.cancel(false),
     });
 
     scheduledJobs.push({

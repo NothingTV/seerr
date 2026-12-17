@@ -26,6 +26,7 @@ import type { PlexShareUser } from '@server/lib/plexServers';
 import { listPlexShareUsers } from '@server/lib/plexServers';
 import { jellyfinFullScanner } from '@server/lib/scanners/jellyfin';
 import { plexFullScanner } from '@server/lib/scanners/plex';
+import { plexScanRunner } from '@server/lib/scanners/plex/runner';
 import type { JobId, Library, MainSettings } from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
@@ -302,17 +303,23 @@ settingsRoutes.post('/plex/library/sync', async (_req, res, next) => {
   return res.status(200).json(settings.plex.libraries);
 });
 
+// running covers the key scans of additional servers that follow the full scan.
+const plexSyncStatus = () => ({
+  ...plexFullScanner.status(),
+  running: plexScanRunner.running(false),
+});
+
 settingsRoutes.get('/plex/sync', (_req, res) => {
-  return res.status(200).json(plexFullScanner.status());
+  return res.status(200).json(plexSyncStatus());
 });
 
 settingsRoutes.post('/plex/sync', (req, res) => {
   if (req.body.cancel) {
-    plexFullScanner.cancel();
+    plexScanRunner.cancel(false);
   } else if (req.body.start) {
-    plexFullScanner.run();
+    plexScanRunner.run(false);
   }
-  return res.status(200).json(plexFullScanner.status());
+  return res.status(200).json(plexSyncStatus());
 });
 
 settingsRoutes.get('/jellyfin', (_req, res) => {
