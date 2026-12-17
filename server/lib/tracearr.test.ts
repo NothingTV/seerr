@@ -1,5 +1,6 @@
 import type {
   TracearrAccount,
+  TracearrHistoryRecord,
   TracearrIdentity,
   TracearrMediaStats,
 } from '@server/api/tracearr';
@@ -12,6 +13,7 @@ import { getSettings } from '@server/lib/settings';
 import {
   findIdentity,
   getMediaWatchData,
+  getUserWatchData,
   isTracearrConfigured,
   matchRule,
   usersOfIdentities,
@@ -280,6 +282,171 @@ describe('getMediaWatchData', () => {
     assert.equal(
       result.tracearrUrl,
       'http://tracearr.internal.test/media/media-1'
+    );
+  });
+});
+
+describe('getUserWatchData', () => {
+  setupTestDb();
+
+  const owner = {
+    plexId: 7001,
+    plexUsername: 'owner-a',
+    email: 'owner-a@example.test',
+  };
+
+  const configure = () => {
+    getSettings().tracearr = {
+      url: 'http://tracearr.internal.test',
+      apiKey: 'test-key',
+    };
+  };
+
+  const saveMedia = (mediaType: MediaType, tmdbId: number) =>
+    getRepository(Media).save(
+      new Media({
+        mediaType,
+        tmdbId,
+        status: MediaStatus.AVAILABLE,
+        status4k: MediaStatus.UNKNOWN,
+      })
+    );
+
+  const movie = (tmdbId: number | null): TracearrHistoryRecord => ({
+    media_type: 'movie',
+    media_id: `m-${tmdbId}`,
+    show_media_id: null,
+    tmdb_id: tmdbId,
+    started_at: '2026-01-01T00:00:00Z',
+  });
+
+  const episode = (showMediaId: string | null): TracearrHistoryRecord => ({
+    media_type: 'episode',
+    media_id: 'episode-x',
+    show_media_id: showMediaId,
+    tmdb_id: 999999,
+    started_at: '2026-01-01T00:00:00Z',
+  });
+
+  const mockClient = (
+    history: TracearrHistoryRecord[],
+    shows: Record<string, number | null> = {}
+  ) => {
+    mock.method(TracearrAPI.prototype, 'getUsers', async () => [
+      identity('identity-a', { plex_account_id: '7001' }),
+    ]);
+    mock.method(TracearrAPI.prototype, 'getUserStats', async () => ({
+      windows: { all_time: { plays: 42, watch_time_ms: 0 } },
+    }));
+    mock.method(TracearrAPI.prototype, 'getUserHistory', async () => history);
+    return mock.method(
+      TracearrAPI.prototype,
+      'getMedia',
+      async (ref: string) =>
+        ref in shows && shows[ref] !== null
+          ? { id: ref, media_type: 'show', tmdb_id: shows[ref], tvdb_id: null }
+          : ref in shows
+            ? { id: ref, media_type: 'show', tmdb_id: null, tvdb_id: null }
+            : null
+    );
+  };
+
+  afterEach(() => {
+    mock.restoreAll();
+    getSettings().tracearr = {};
+  });
+
+  it('returns zero data without an identity', async () => {
+    configure();
+    mock.method(TracearrAPI.prototype, 'getUsers', async () => []);
+
+    assert.deepEqual(await getUserWatchData(owner), {
+      recentlyWatched: [],
+      playCount: 0,
+    });
+  });
+
+  it('lists each title once, newest first', async () => {
+    configure();
+    const s = await saveMedia(MediaType.TV, 100);
+    const m = await saveMedia(MediaType.MOVIE, 200);
+    const n = await saveMedia(MediaType.MOVIE, 300);
+    const getMedia = mockClient(
+      [episode('show-s'), movie(200), episode('show-s'), movie(300)],
+      { 'show-s': 100 }
+    );
+
+    const result = await getUserWatchData(owner);
+
+    assert.equal(result.playCount, 42);
+    assert.deepEqual(
+      result.recentlyWatched.map((media) => media.id),
+      [s.id, m.id, n.id]
+    );
+    assert.equal(getMedia.mock.callCount(), 1);
+  });
+
+  it('skips titles seerr does not know', async () => {
+    configure();
+    const s = await saveMedia(MediaType.TV, 100);
+    const n = await saveMedia(MediaType.MOVIE, 300);
+    mockClient([episode('show-s'), movie(200), movie(300)], {
+      'show-s': 100,
+    });
+
+    const result = await getUserWatchData(owner);
+
+    assert.deepEqual(
+      result.recentlyWatched.map((media) => media.id),
+      [s.id, n.id]
+    );
+  });
+
+  it('does not mix up a movie and a show with the same tmdb id', async () => {
+    configure();
+    await saveMedia(MediaType.TV, 100);
+    mockClient([movie(100)]);
+
+    assert.deepEqual((await getUserWatchData(owner)).recentlyWatched, []);
+  });
+
+  it('stops at 20 titles', async () => {
+    configure();
+    const history: TracearrHistoryRecord[] = [];
+    for (let i = 1; i <= 25; i++) {
+      await saveMedia(MediaType.MOVIE, i);
+      history.push(movie(i));
+    }
+    mockClient(history);
+
+    const result = await getUserWatchData(owner);
+
+    assert.equal(result.recentlyWatched.length, 20);
+    assert.deepEqual(
+      result.recentlyWatched.map((media) => media.tmdbId),
+      Array.from({ length: 20 }, (_, i) => i + 1)
+    );
+  });
+
+  it('skips records without ids', async () => {
+    configure();
+    const m = await saveMedia(MediaType.MOVIE, 200);
+    mockClient(
+      [
+        movie(null),
+        episode(null),
+        episode('show-unknown'),
+        episode('show-blank'),
+        movie(200),
+      ],
+      { 'show-blank': null }
+    );
+
+    const result = await getUserWatchData(owner);
+
+    assert.deepEqual(
+      result.recentlyWatched.map((media) => media.id),
+      [m.id]
     );
   });
 });

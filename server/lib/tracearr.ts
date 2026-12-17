@@ -2,10 +2,12 @@ import type { TracearrIdentity } from '@server/api/tracearr';
 import TracearrAPI from '@server/api/tracearr';
 import { MediaType } from '@server/constants/media';
 import { getRepository } from '@server/datasource';
-import type Media from '@server/entity/Media';
+import Media from '@server/entity/Media';
 import { User } from '@server/entity/User';
 import type { MediaWatchDataResponse } from '@server/interfaces/api/mediaInterfaces';
+import type { UserWatchDataResponse } from '@server/interfaces/api/userInterfaces';
 import { getSettings } from '@server/lib/settings';
+import { In } from 'typeorm';
 
 export type MatchableUser = Pick<User, 'plexId' | 'plexUsername' | 'email'>;
 
@@ -127,5 +129,70 @@ export async function getMediaWatchData(
       playCount7Days: stats.windows.last_7.combined.plays,
     },
     tracearrUrl: `${baseUrl}/media/${stats.media_id}`,
+  };
+}
+
+const RECENTLY_WATCHED_LIMIT = 20;
+
+export async function getUserWatchData(
+  user: MatchableUser
+): Promise<UserWatchDataResponse> {
+  const client = getTracearrClient();
+  const identity = client ? findIdentity(user, await client.getUsers()) : null;
+  if (!client || !identity) {
+    return { recentlyWatched: [], playCount: 0 };
+  }
+
+  const stats = await client.getUserStats(identity.id);
+  const history = await client.getUserHistory(identity.id);
+
+  const showTmdbIds = new Map<string, number | null>();
+  const keys: { tmdbId: number; mediaType: MediaType }[] = [];
+  const seen = new Set<string>();
+
+  for (const record of history) {
+    if (keys.length >= RECENTLY_WATCHED_LIMIT) {
+      break;
+    }
+
+    let tmdbId: number | null = null;
+    let mediaType: MediaType;
+    if (record.media_type === 'movie') {
+      tmdbId = record.tmdb_id;
+      mediaType = MediaType.MOVIE;
+    } else if (record.media_type === 'episode' && record.show_media_id) {
+      if (!showTmdbIds.has(record.show_media_id)) {
+        const show = await client.getMedia(record.show_media_id);
+        showTmdbIds.set(record.show_media_id, show?.tmdb_id ?? null);
+      }
+      tmdbId = showTmdbIds.get(record.show_media_id) ?? null;
+      mediaType = MediaType.TV;
+    } else {
+      continue;
+    }
+
+    const key = `${mediaType}:${tmdbId}`;
+    if (tmdbId == null || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    keys.push({ tmdbId, mediaType });
+  }
+
+  const rows = keys.length
+    ? await getRepository(Media).find({
+        where: { tmdbId: In(keys.map((key) => key.tmdbId)) },
+      })
+    : [];
+  const recentlyWatched = keys.flatMap(({ tmdbId, mediaType }) => {
+    const row = rows.find(
+      (media) => media.tmdbId === tmdbId && media.mediaType === mediaType
+    );
+    return row ? [row] : [];
+  });
+
+  return {
+    recentlyWatched,
+    playCount: stats?.windows.all_time.plays ?? 0,
   };
 }

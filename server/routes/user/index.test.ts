@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, before, describe, it, mock } from 'node:test';
 
 import PlexTvAPI from '@server/api/plextv';
+import TracearrAPI from '@server/api/tracearr';
 import { MediaStatus, MediaType } from '@server/constants/media';
 import { UserType } from '@server/constants/user';
 import { getRepository } from '@server/datasource';
@@ -485,5 +486,52 @@ describe('POST /user/import-from-plex', () => {
         .plexServerId,
       0
     );
+  });
+});
+
+describe('GET /user/:id/watch_data', () => {
+  afterEach(() => {
+    mock.restoreAll();
+    getSettings().tracearr = {};
+  });
+
+  it('serves tracearr data when configured', async () => {
+    getSettings().tracearr = {
+      url: 'http://tracearr.internal.test',
+      apiKey: 'test-key',
+    };
+    const owner = await seedUserSettings('demo@seerr.dev');
+    owner.plexId = 7001;
+    await getRepository(User).save(owner);
+    mock.method(TracearrAPI.prototype, 'getUsers', async () => [
+      {
+        id: 'identity-a',
+        username: 'name-a',
+        email: null,
+        plex_account_id: '7001',
+        accounts: [],
+      },
+    ]);
+    mock.method(TracearrAPI.prototype, 'getUserStats', async () => ({
+      windows: { all_time: { plays: 42, watch_time_ms: 0 } },
+    }));
+    mock.method(TracearrAPI.prototype, 'getUserHistory', async () => []);
+
+    const agent = await loginAs('demo@seerr.dev', 'test1234');
+    const res = await agent.get(`/user/${owner.id}/watch_data`);
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.playCount, 42);
+    assert.deepStrictEqual(res.body.recentlyWatched, []);
+  });
+
+  it('still uses tautulli when tracearr is not configured', async () => {
+    const owner = await seedUserSettings('demo@seerr.dev');
+
+    const agent = await loginAs('demo@seerr.dev', 'test1234');
+    const res = await agent.get(`/user/${owner.id}/watch_data`);
+
+    assert.strictEqual(res.status, 404);
+    assert.strictEqual(res.body.message, 'Tautulli API not configured.');
   });
 });
