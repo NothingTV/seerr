@@ -221,6 +221,16 @@ const Discover = () => {
           case DiscoverSliderType.PLEX_WATCHLIST:
             sliderComponent = <PlexWatchlistSlider />;
             break;
+          case DiscoverSliderType.TRACEARR_POPULAR:
+            sliderComponent = (
+              <MediaSlider
+                sliderKey="tracearr-popular"
+                title={intl.formatMessage(sliderTitles.tracearrpopular)}
+                url="/api/v1/discover/tracearr/popular"
+                hideWhenEmpty
+              />
+            );
+            break;
           case DiscoverSliderType.TRENDING:
             sliderComponent = (
               <MediaSlider

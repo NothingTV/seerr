@@ -14,12 +14,15 @@ import type {
   WatchlistResponse,
 } from '@server/interfaces/api/discoverInterfaces';
 import { getSettings } from '@server/lib/settings';
+import { getPopularTitles } from '@server/lib/tracearr';
 import logger from '@server/logger';
 import { mapProductionCompany } from '@server/models/Movie';
 import {
   mapCollectionResult,
+  mapMovieDetailsToResult,
   mapMovieResult,
   mapPersonResult,
+  mapTvDetailsToResult,
   mapTvResult,
 } from '@server/models/Search';
 import { mapNetwork } from '@server/models/Tv';
@@ -799,6 +802,71 @@ discoverRoutes.get('/trending', async (req, res, next) => {
       status: 500,
       message: 'Unable to retrieve trending items.',
     });
+  }
+});
+
+discoverRoutes.get('/tracearr/popular', async (req, res) => {
+  const tmdb = createTmdbWithRegionLanguage(req.user);
+  const language = (req.query.language as string) ?? req.locale;
+
+  try {
+    const titles = await getPopularTitles();
+
+    const details = await Promise.all(
+      titles.map(async ({ mediaType, tmdbId }) => {
+        try {
+          return mediaType === 'movie'
+            ? mapMovieDetailsToResult(
+                await tmdb.getMovie({ movieId: tmdbId, language })
+              )
+            : mapTvDetailsToResult(
+                await tmdb.getTvShow({ tvId: tmdbId, language })
+              );
+        } catch (e) {
+          logger.debug('Unable to retrieve a popular title from TMDB', {
+            label: 'Tracearr',
+            errorMessage: e.message,
+            tmdbId,
+          });
+          return null;
+        }
+      })
+    );
+    const results = details.filter(
+      (result): result is NonNullable<typeof result> => result !== null
+    );
+
+    const media = await Media.getRelatedMedia(
+      req.user,
+      results.map((result) => ({
+        tmdbId: result.id,
+        mediaType: isMovie(result) ? MediaType.MOVIE : MediaType.TV,
+      })),
+      { includeActiveRequest: true }
+    );
+
+    return res.status(200).json({
+      page: 1,
+      totalPages: 1,
+      totalResults: results.length,
+      results: results.map((result) => {
+        const type = isMovie(result) ? MediaType.MOVIE : MediaType.TV;
+        const selectedMedia = media.find(
+          (med) => med.tmdbId === result.id && med.mediaType === type
+        );
+        return isMovie(result)
+          ? mapMovieResult(result, selectedMedia)
+          : mapTvResult(result, selectedMedia);
+      }),
+    });
+  } catch (e) {
+    logger.error('Unable to retrieve popular titles from Tracearr', {
+      label: 'Tracearr',
+      errorMessage: e.message,
+    });
+    return res
+      .status(200)
+      .json({ page: 1, totalPages: 1, totalResults: 0, results: [] });
   }
 });
 

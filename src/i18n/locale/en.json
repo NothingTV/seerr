@@ -140,6 +140,7 @@
   "components.Discover.tmdbtvgenre": "TMDB Series Genre",
   "components.Discover.tmdbtvkeyword": "TMDB Series Keyword",
   "components.Discover.tmdbtvstreamingservices": "TMDB TV Streaming Services",
+  "components.Discover.tracearrpopular": "Popular on Our Servers",
   "components.Discover.trending": "Trending",
   "components.Discover.tvgenres": "Series Genres",
   "components.Discover.upcoming": "Upcoming Movies",

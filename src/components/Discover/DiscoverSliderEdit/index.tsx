@@ -133,6 +133,8 @@ const DiscoverSliderEdit = ({
         return intl.formatMessage(sliderTitles.recentrequests);
       case DiscoverSliderType.PLEX_WATCHLIST:
         return intl.formatMessage(sliderTitles.plexwatchlist);
+      case DiscoverSliderType.TRACEARR_POPULAR:
+        return intl.formatMessage(sliderTitles.tracearrpopular);
       case DiscoverSliderType.TRENDING:
         return intl.formatMessage(sliderTitles.trending);
       case DiscoverSliderType.POPULAR_MOVIES:

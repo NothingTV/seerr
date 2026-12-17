@@ -192,3 +192,28 @@ export async function getUserWatchData(
     playCount: stats?.windows.all_time.plays ?? 0,
   };
 }
+
+const POPULAR_TITLE_LIMIT = 20;
+
+export async function getPopularTitles(): Promise<
+  { mediaType: 'movie' | 'tv'; tmdbId: number }[]
+> {
+  const client = getTracearrClient();
+  if (!client) {
+    return [];
+  }
+
+  const [movies, shows] = await Promise.all([
+    client.getTopMedia('movie'),
+    client.getTopMedia('show'),
+  ]);
+
+  return [...movies, ...shows]
+    .filter((entry) => entry.tmdb_id !== null)
+    .sort((a, b) => b.unique_users - a.unique_users || b.plays - a.plays)
+    .slice(0, POPULAR_TITLE_LIMIT)
+    .map((entry) => ({
+      mediaType: entry.media_type === 'show' ? 'tv' : 'movie',
+      tmdbId: entry.tmdb_id as number,
+    }));
+}

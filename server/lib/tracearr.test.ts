@@ -13,6 +13,7 @@ import { getSettings } from '@server/lib/settings';
 import {
   findIdentity,
   getMediaWatchData,
+  getPopularTitles,
   getUserWatchData,
   isTracearrConfigured,
   matchRule,
@@ -467,5 +468,75 @@ describe('getUserWatchData', () => {
       result.recentlyWatched.map((media) => media.id),
       [m.id]
     );
+  });
+});
+
+describe('getPopularTitles', () => {
+  const settings = getSettings();
+  const top = (
+    mediaType: 'movie' | 'show',
+    tmdbId: number | null,
+    uniqueUsers: number,
+    plays: number
+  ) => ({
+    media_type: mediaType,
+    tmdb_id: tmdbId,
+    plays,
+    unique_users: uniqueUsers,
+  });
+
+  const mockTop = (movies: unknown[], shows: unknown[]) =>
+    mock.method(
+      TracearrAPI.prototype,
+      'getTopMedia',
+      async (mediaType: 'movie' | 'show') =>
+        mediaType === 'movie' ? movies : shows
+    );
+
+  afterEach(() => {
+    mock.restoreAll();
+    settings.tracearr = {};
+  });
+
+  it('merges and ranks movies and shows', async () => {
+    settings.tracearr = { url: 'http://tracearr.example.test', apiKey: 'key' };
+    mockTop(
+      [top('movie', 1, 10, 15), top('movie', 2, 7, 19)],
+      [top('show', 3, 7, 54), top('show', 4, 6, 32)]
+    );
+
+    assert.deepEqual(await getPopularTitles(), [
+      { mediaType: 'movie', tmdbId: 1 },
+      { mediaType: 'tv', tmdbId: 3 },
+      { mediaType: 'movie', tmdbId: 2 },
+      { mediaType: 'tv', tmdbId: 4 },
+    ]);
+  });
+
+  it('drops entries without a tmdb id', async () => {
+    settings.tracearr = { url: 'http://tracearr.example.test', apiKey: 'key' };
+    mockTop([top('movie', null, 10, 15), top('movie', 2, 1, 1)], []);
+
+    assert.deepEqual(await getPopularTitles(), [
+      { mediaType: 'movie', tmdbId: 2 },
+    ]);
+  });
+
+  it('keeps 20 titles', async () => {
+    settings.tracearr = { url: 'http://tracearr.example.test', apiKey: 'key' };
+    mockTop(
+      Array.from({ length: 20 }, (_, i) => top('movie', i + 1, 100 - i, 5)),
+      Array.from({ length: 20 }, (_, i) => top('show', i + 101, 50 - i, 5))
+    );
+
+    assert.equal((await getPopularTitles()).length, 20);
+  });
+
+  it('returns nothing when tracearr is not configured', async () => {
+    settings.tracearr = {};
+    const getTopMedia = mockTop([top('movie', 1, 1, 1)], []);
+
+    assert.deepEqual(await getPopularTitles(), []);
+    assert.equal(getTopMedia.mock.callCount(), 0);
   });
 });
