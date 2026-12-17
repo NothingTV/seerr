@@ -7781,6 +7781,9 @@ paths:
               schema:
                 type: object
                 properties:
+                  tracearrUrl:
+                    type: string
+                    description: Link to the title in Tracearr. Only present when watch data comes from Tracearr.
                   data:
                     type: object
                     properties:

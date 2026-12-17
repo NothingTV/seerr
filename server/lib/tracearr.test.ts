@@ -1,13 +1,24 @@
-import type { TracearrAccount, TracearrIdentity } from '@server/api/tracearr';
+import type {
+  TracearrAccount,
+  TracearrIdentity,
+  TracearrMediaStats,
+} from '@server/api/tracearr';
+import TracearrAPI from '@server/api/tracearr';
+import { MediaStatus, MediaType } from '@server/constants/media';
+import { getRepository } from '@server/datasource';
+import Media from '@server/entity/Media';
+import { User } from '@server/entity/User';
 import { getSettings } from '@server/lib/settings';
 import {
   findIdentity,
+  getMediaWatchData,
   isTracearrConfigured,
   matchRule,
   usersOfIdentities,
 } from '@server/lib/tracearr';
+import { setupTestDb } from '@server/test/db';
 import assert from 'node:assert/strict';
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, describe, it, mock } from 'node:test';
 
 const account = (
   externalUserId: string,
@@ -146,5 +157,129 @@ describe('isTracearrConfigured', () => {
     assert.equal(isTracearrConfigured(), false);
     settings.tracearr = { url: 'http://tracearr.example.test', apiKey: 'key' };
     assert.equal(isTracearrConfigured(), true);
+  });
+});
+
+describe('getMediaWatchData', () => {
+  setupTestDb();
+
+  const stats = (all: number, last30: number, last7: number) =>
+    ({
+      media_id: 'media-1',
+      windows: {
+        all_time: { combined: { plays: all } },
+        last_30: { combined: { plays: last30 } },
+        last_7: { combined: { plays: last7 } },
+      },
+    }) as TracearrMediaStats;
+
+  const configure = (externalUrl = 'https://tracearr.example.test///') => {
+    const settings = getSettings();
+    settings.tracearr = {
+      url: 'http://tracearr.internal.test',
+      apiKey: 'test-key',
+      externalUrl,
+    };
+  };
+
+  const saveMedia = (mediaType: MediaType, tvdbId?: number) =>
+    getRepository(Media).save(
+      new Media({
+        mediaType,
+        tmdbId: 10,
+        tvdbId,
+        status: MediaStatus.AVAILABLE,
+        status4k: MediaStatus.UNKNOWN,
+      })
+    );
+
+  afterEach(() => {
+    mock.restoreAll();
+    getSettings().tracearr = {};
+  });
+
+  it('builds the title payload', async () => {
+    configure();
+    const userRepository = getRepository(User);
+    await userRepository.save(
+      new User({
+        email: 'viewer@example.test',
+        plexId: 7001,
+        plexUsername: 'v',
+        avatar: '',
+      })
+    );
+    const media = await saveMedia(MediaType.MOVIE);
+    const refs: string[] = [];
+    mock.method(TracearrAPI.prototype, 'getMediaStats', async (ref: string) => {
+      refs.push(ref);
+      return stats(15, 15, 1);
+    });
+    mock.method(TracearrAPI.prototype, 'getMediaWatchers', async () => [
+      { user: { user_id: 'identity-a' }, plays: 3 },
+      { user: { user_id: 'identity-b' }, plays: 1 },
+    ]);
+    mock.method(TracearrAPI.prototype, 'getUsers', async () => [
+      identity('identity-a', { plex_account_id: '7001' }),
+      identity('identity-b', { plex_account_id: '9999' }),
+    ]);
+
+    const result = await getMediaWatchData(media);
+
+    assert.deepEqual(refs, ['movie:tmdb:10']);
+    assert.equal(result.data?.playCount, 15);
+    assert.equal(result.data?.playCount30Days, 15);
+    assert.equal(result.data?.playCount7Days, 1);
+    assert.equal(result.data?.users.length, 1);
+    assert.equal(result.data?.users[0].plexId, 7001);
+    assert.equal(
+      result.tracearrUrl,
+      'https://tracearr.example.test/media/media-1'
+    );
+    assert.equal(result.data4k, undefined);
+  });
+
+  it('falls back to the tvdb ref for a show', async () => {
+    configure();
+    const media = await saveMedia(MediaType.TV, 20);
+    mock.method(TracearrAPI.prototype, 'getMediaStats', async (ref: string) =>
+      ref === 'show:tvdb:20' ? stats(2, 1, 0) : null
+    );
+    const watchers = mock.method(
+      TracearrAPI.prototype,
+      'getMediaWatchers',
+      async () => []
+    );
+    mock.method(TracearrAPI.prototype, 'getUsers', async () => []);
+
+    const result = await getMediaWatchData(media);
+
+    assert.equal(result.data?.playCount, 2);
+    assert.equal(watchers.mock.calls[0].arguments[0], 'show:tvdb:20');
+  });
+
+  it('returns an empty object for an unknown title', async () => {
+    configure();
+    const media = await saveMedia(MediaType.TV);
+    mock.method(TracearrAPI.prototype, 'getMediaStats', async () => null);
+
+    assert.deepEqual(await getMediaWatchData(media), {});
+  });
+
+  it('uses url when externalUrl is empty', async () => {
+    configure('');
+    const media = await saveMedia(MediaType.MOVIE);
+    mock.method(TracearrAPI.prototype, 'getMediaStats', async () =>
+      stats(1, 1, 1)
+    );
+    mock.method(TracearrAPI.prototype, 'getMediaWatchers', async () => []);
+    mock.method(TracearrAPI.prototype, 'getUsers', async () => []);
+
+    const result = await getMediaWatchData(media);
+
+    assert.equal(
+      result.tracearrUrl,
+      'http://tracearr.internal.test/media/media-1'
+    );
   });
 });

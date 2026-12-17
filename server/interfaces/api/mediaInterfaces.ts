@@ -7,6 +7,7 @@ export interface MediaResultsResponse extends PaginatedResponse {
 }
 
 export interface MediaWatchDataResponse {
+  tracearrUrl?: string;
   data?: {
     users: User[];
     playCount: number;

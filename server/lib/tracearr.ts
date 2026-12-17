@@ -1,6 +1,10 @@
 import type { TracearrIdentity } from '@server/api/tracearr';
 import TracearrAPI from '@server/api/tracearr';
-import type { User } from '@server/entity/User';
+import { MediaType } from '@server/constants/media';
+import { getRepository } from '@server/datasource';
+import type Media from '@server/entity/Media';
+import { User } from '@server/entity/User';
+import type { MediaWatchDataResponse } from '@server/interfaces/api/mediaInterfaces';
 import { getSettings } from '@server/lib/settings';
 
 export type MatchableUser = Pick<User, 'plexId' | 'plexUsername' | 'email'>;
@@ -80,4 +84,48 @@ export function usersOfIdentities<U extends MatchableUser>(
     const found = findIdentity(user, identities);
     return !!found && wanted.has(found.id);
   });
+}
+
+export async function getMediaWatchData(
+  media: Media
+): Promise<MediaWatchDataResponse> {
+  const client = getTracearrClient();
+  if (!client) {
+    return {};
+  }
+
+  let ref = `${media.mediaType === MediaType.MOVIE ? 'movie' : 'show'}:tmdb:${media.tmdbId}`;
+  let stats = await client.getMediaStats(ref);
+  if (!stats && media.mediaType === MediaType.TV && media.tvdbId) {
+    ref = `show:tvdb:${media.tvdbId}`;
+    stats = await client.getMediaStats(ref);
+  }
+  if (!stats) {
+    return {};
+  }
+
+  const watchers = (await client.getMediaWatchers(ref)) ?? [];
+  const identities = await client.getUsers();
+  const seerrUsers = await getRepository(User)
+    .createQueryBuilder('user')
+    .where('user.plexId IS NOT NULL')
+    .orWhere('user.plexUsername IS NOT NULL')
+    .getMany();
+
+  const { url, externalUrl } = getSettings().tracearr;
+  const baseUrl = (externalUrl || url || '').replace(/\/+$/, '');
+
+  return {
+    data: {
+      users: usersOfIdentities(
+        seerrUsers,
+        identities,
+        watchers.map((watcher) => watcher.user.user_id)
+      ),
+      playCount: stats.windows.all_time.combined.plays,
+      playCount30Days: stats.windows.last_30.combined.plays,
+      playCount7Days: stats.windows.last_7.combined.plays,
+    },
+    tracearrUrl: `${baseUrl}/media/${stats.media_id}`,
+  };
 }
