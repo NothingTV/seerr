@@ -7,11 +7,14 @@ import TracearrAPI, { TracearrUnavailableError } from '@server/api/tracearr';
 import { getSettings } from '@server/lib/settings';
 import { checkUser, isAuthenticated } from '@server/middleware/auth';
 import { setupTestDb } from '@server/test/db';
+import cookieParser from 'cookie-parser';
 import type { Express } from 'express';
 import express from 'express';
+import * as OpenApiValidator from 'express-openapi-validator';
 import session from 'express-session';
 import assert from 'node:assert/strict';
 import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import path from 'path';
 import request from 'supertest';
 import authRoutes from './auth';
 import discoverRoutes from './discover';
@@ -21,6 +24,7 @@ let app: Express;
 function createApp() {
   const app = express();
   app.use(express.json());
+  app.use(cookieParser());
   app.use(
     session({
       secret: 'test-secret',
@@ -31,6 +35,15 @@ function createApp() {
   app.use(checkUser);
   app.use('/auth', authRoutes);
   app.use('/discover', isAuthenticated(), discoverRoutes);
+  // Same request validation as the real app, for the /api/v1 mount only
+  app.use(
+    OpenApiValidator.middleware({
+      apiSpec: path.join(__dirname, '../../seerr-api.yml'),
+      validateRequests: true,
+      ignorePaths: (p: string) => !p.startsWith('/api/v1'),
+    })
+  );
+  app.use('/api/v1/discover', isAuthenticated(), discoverRoutes);
   app.use(
     (
       err: { status?: number; message?: string },
@@ -204,6 +217,22 @@ describe('GET /discover/tracearr/popular', () => {
 
     assert.strictEqual(res.status, 200);
     assert.deepStrictEqual(res.body.results, []);
+  });
+
+  it('accepts the page and language query parameters the slider sends', async () => {
+    mock.method(TracearrAPI.prototype, 'getTopMedia', async (type: string) =>
+      type === 'movie' ? [top('movie', 11, 5)] : []
+    );
+    mockTmdb();
+
+    const agent = await loginAs('demo@seerr.dev', 'test1234');
+    const res = await agent.get(
+      '/api/v1/discover/tracearr/popular?page=1&language=en'
+    );
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.results.length, 1);
+    assert.strictEqual(res.body.results[0].id, 11);
   });
 
   it('rejects anonymous requests', async () => {

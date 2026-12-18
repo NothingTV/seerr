@@ -6695,6 +6695,18 @@ paths:
       description: Returns the most-watched movies and TV shows according to Tracearr. Returns an empty list when Tracearr is not configured or unavailable.
       tags:
         - search
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: number
+            example: 1
+            default: 1
+        - in: query
+          name: language
+          schema:
+            type: string
+            example: en
       responses:
         '200':
           description: Results
