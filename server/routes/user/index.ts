@@ -1,6 +1,7 @@
 import JellyfinAPI from '@server/api/jellyfin';
 import PlexTvAPI from '@server/api/plextv';
 import TautulliAPI from '@server/api/tautulli';
+import { TracearrUnavailableError } from '@server/api/tracearr';
 import { MediaType } from '@server/constants/media';
 import { MediaServerType } from '@server/constants/server';
 import { UserType } from '@server/constants/user';
@@ -901,11 +902,14 @@ router.get<{ id: string }, UserWatchDataResponse>(
 
         return res.status(200).json(await getUserWatchData(user));
       } catch (e) {
-        logger.error('Something went wrong fetching user watch data', {
-          label: 'Tracearr',
-          errorMessage: e.message,
-          userId: req.params.id,
-        });
+        logger[e instanceof TracearrUnavailableError ? 'warn' : 'error'](
+          'Something went wrong fetching user watch data',
+          {
+            label: 'Tracearr',
+            errorMessage: e.message,
+            userId: req.params.id,
+          }
+        );
         return next({
           status: 500,
           message: 'Failed to fetch user watch data.',

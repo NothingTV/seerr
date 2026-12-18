@@ -4,6 +4,7 @@ import TheMovieDb, {
   TvSortOptionsIterable,
 } from '@server/api/themoviedb';
 import type { TmdbKeyword } from '@server/api/themoviedb/interfaces';
+import { TracearrUnavailableError } from '@server/api/tracearr';
 import { MediaType } from '@server/constants/media';
 import { getRepository } from '@server/datasource';
 import Media from '@server/entity/Media';
@@ -860,10 +861,13 @@ discoverRoutes.get('/tracearr/popular', async (req, res) => {
       }),
     });
   } catch (e) {
-    logger.error('Unable to retrieve popular titles from Tracearr', {
-      label: 'Tracearr',
-      errorMessage: e.message,
-    });
+    logger[e instanceof TracearrUnavailableError ? 'warn' : 'error'](
+      'Unable to retrieve popular titles from Tracearr',
+      {
+        label: 'Tracearr',
+        errorMessage: e.message,
+      }
+    );
     return res
       .status(200)
       .json({ page: 1, totalPages: 1, totalResults: 0, results: [] });

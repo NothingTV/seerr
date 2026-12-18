@@ -168,4 +168,111 @@ describe('TracearrAPI', () => {
       { media_type: 'movie', days: 30, sort: 'viewers', pageSize: 20 }
     );
   });
+
+  it('getServers rejects on 404 and on a body without a data list', async () => {
+    const api = new TracearrAPI(settings);
+    stubGet(api, async () => {
+      throw { response: { status: 404 } };
+    });
+    await assert.rejects(api.getServers(), (e) => {
+      return e instanceof Error && !(e instanceof TracearrUnavailableError);
+    });
+    mock.restoreAll();
+    const other = new TracearrAPI(settings);
+    stubGet(other, async () => ({ data: { foo: 1 } }));
+    await assert.rejects(other.getServers());
+  });
+
+  it('list endpoints throw on 404 and cache nothing', async () => {
+    const api = new TracearrAPI(settings);
+    let fail = true;
+    const get = stubGet(api, async () => {
+      if (fail) {
+        throw { response: { status: 404 } };
+      }
+      return { data: { data: [], meta: { nextCursor: null } } };
+    });
+    await assert.rejects(api.getUsers());
+    await assert.rejects(api.getTopMedia('movie'));
+    await assert.rejects(api.getUserHistory('u1'));
+    assert.equal(get.mock.calls.length, 3);
+    fail = false;
+    assert.deepEqual(await api.getUsers(), []);
+    assert.equal(get.mock.calls.length, 4);
+  });
+
+  it('locks for the Retry-After seconds after a 429', async () => {
+    mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const api = new TracearrAPI(settings);
+    const get = stubGet(api, async () => {
+      throw { response: { status: 429, headers: { 'retry-after': '120' } } };
+    });
+    await assert.rejects(
+      api.getMediaStats('movie:tmdb:1'),
+      TracearrUnavailableError
+    );
+    await assert.rejects(
+      api.getMediaStats('movie:tmdb:1'),
+      TracearrUnavailableError
+    );
+    assert.equal(get.mock.calls.length, 1);
+    mock.timers.tick(61_000);
+    await assert.rejects(
+      api.getMediaStats('movie:tmdb:1'),
+      TracearrUnavailableError
+    );
+    assert.equal(get.mock.calls.length, 1);
+    mock.timers.tick(60_000);
+    await assert.rejects(
+      api.getMediaStats('movie:tmdb:1'),
+      TracearrUnavailableError
+    );
+    assert.equal(get.mock.calls.length, 2);
+  });
+
+  it('locks for 60 seconds after a 429 without Retry-After', async () => {
+    mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const api = new TracearrAPI(settings);
+    const get = stubGet(api, async () => {
+      throw { response: { status: 429, headers: {} } };
+    });
+    await assert.rejects(
+      api.getMediaStats('movie:tmdb:1'),
+      TracearrUnavailableError
+    );
+    mock.timers.tick(59_000);
+    await assert.rejects(
+      api.getMediaStats('movie:tmdb:1'),
+      TracearrUnavailableError
+    );
+    assert.equal(get.mock.calls.length, 1);
+    mock.timers.tick(2_000);
+    await assert.rejects(
+      api.getMediaStats('movie:tmdb:1'),
+      TracearrUnavailableError
+    );
+    assert.equal(get.mock.calls.length, 2);
+  });
+
+  it('stops reading the user list when the cursor repeats', async () => {
+    const api = new TracearrAPI(settings);
+    const get = stubGet(api, async () => ({
+      data: { data: [{ id: 'u1' }], meta: { nextCursor: 'same' } },
+    }));
+    const users = await api.getUsers();
+    assert.ok(users.length >= 1);
+    assert.ok(get.mock.calls.length <= 3);
+  });
+
+  it('asks for removed accounts when listing users', async () => {
+    const api = new TracearrAPI(settings);
+    const get = stubGet(api, async () => ({
+      data: { data: [], meta: { nextCursor: null } },
+    }));
+    await api.getUsers();
+    assert.partialDeepStrictEqual(
+      (get.mock.calls[0].arguments[1] as { params: object }).params,
+      { include_removed: true }
+    );
+  });
 });

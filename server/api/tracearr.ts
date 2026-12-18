@@ -85,6 +85,9 @@ const API_PATH = '/api/v2/public';
 const REQUEST_TIMEOUT_MS = 5000;
 const OUTAGE_LOCK_MS = 60_000;
 const PAGE_SIZE = 100;
+const MAX_USER_PAGES = 100;
+const DEFAULT_RATE_LIMIT_LOCK_MS = 60_000;
+const MAX_RETRY_AFTER_S = 600;
 
 const TTL_TITLE = 300;
 const TTL_USER = 300;
@@ -100,12 +103,29 @@ export function resetTracearrState(): void {
   lockedUntil.clear();
 }
 
-const normaliseBaseUrl = (url: string): string => {
+/** The web address of the instance: no trailing slashes, no API path. */
+export const tracearrWebBase = (url: string): string => {
   let base = url.trim().replace(/\/+$/, '');
   if (base.endsWith(API_PATH)) {
     base = base.slice(0, -API_PATH.length).replace(/\/+$/, '');
   }
-  return `${base}${API_PATH}`;
+  return base;
+};
+
+const normaliseBaseUrl = (url: string): string =>
+  `${tracearrWebBase(url)}${API_PATH}`;
+
+const retryAfterMs = (e: unknown): number => {
+  const raw = (e as { response?: { headers?: Record<string, unknown> } })
+    ?.response?.headers?.['retry-after'];
+  const seconds = typeof raw === 'string' || typeof raw === 'number' ? raw : '';
+  if (/^\d+$/.test(String(seconds))) {
+    const value = Number(seconds);
+    if (value > 0 && value <= MAX_RETRY_AFTER_S) {
+      return value * 1000;
+    }
+  }
+  return DEFAULT_RATE_LIMIT_LOCK_MS;
 };
 
 const statusOf = (e: unknown): number | undefined =>
@@ -132,7 +152,10 @@ class TracearrAPI {
       undefined,
       { honourLock: false }
     );
-    return body?.data ?? [];
+    if (!body || !Array.isArray(body.data)) {
+      throw new Error('Tracearr did not return a server list');
+    }
+    return body.data;
   }
 
   public async getMediaStats(ref: string): Promise<TracearrMediaStats | null> {
@@ -165,9 +188,15 @@ class TracearrAPI {
     return (
       (await this.cached('users', TTL_USER_LIST, async () => {
         const users: TracearrIdentity[] = [];
+        const seenCursors = new Set<string>();
         let cursor: string | null = null;
+        let pages = 0;
         do {
-          const params: Record<string, unknown> = { pageSize: PAGE_SIZE };
+          pages++;
+          const params: Record<string, unknown> = {
+            pageSize: PAGE_SIZE,
+            include_removed: true,
+          };
           if (cursor) {
             params.cursor = cursor;
           }
@@ -175,8 +204,21 @@ class TracearrAPI {
             data: TracearrIdentity[];
             meta?: { nextCursor?: string | null };
           } | null = await this.request('/users', params);
-          users.push(...(body?.data ?? []));
-          cursor = body?.meta?.nextCursor ?? null;
+          if (!body) {
+            throw new Error('Tracearr returned 404 for the user list');
+          }
+          users.push(...(body.data ?? []));
+          cursor = body.meta?.nextCursor ?? null;
+          if (cursor && (seenCursors.has(cursor) || pages >= MAX_USER_PAGES)) {
+            logger.warn('Stopped reading the Tracearr user list early', {
+              label: 'Tracearr',
+              pages,
+            });
+            break;
+          }
+          if (cursor) {
+            seenCursors.add(cursor);
+          }
         } while (cursor);
         return users;
       })) ?? []
@@ -196,7 +238,10 @@ class TracearrAPI {
           `/users/${encodeURIComponent(id)}/history`,
           { pageSize: PAGE_SIZE }
         );
-        return body?.data ?? [];
+        if (!body) {
+          throw new Error('Tracearr returned 404 for the user history');
+        }
+        return body.data ?? [];
       })) ?? []
     );
   }
@@ -210,7 +255,10 @@ class TracearrAPI {
           '/top-media',
           { media_type: mediaType, days: 30, sort: 'viewers', pageSize: 20 }
         );
-        return body?.data ?? [];
+        if (!body) {
+          throw new Error('Tracearr returned 404 for the top media list');
+        }
+        return body.data ?? [];
       })) ?? []
     );
   }
@@ -266,6 +314,15 @@ class TracearrAPI {
       const status = statusOf(e);
       if (status === 404) {
         return null;
+      }
+      if (status === 429) {
+        if (options.honourLock) {
+          lockedUntil.set(this.baseUrl, Date.now() + retryAfterMs(e));
+        }
+        logger.warn('Tracearr is rate limiting requests', {
+          label: 'Tracearr',
+        });
+        throw new TracearrUnavailableError();
       }
       if (status === undefined || status >= 500) {
         if (options.honourLock) {

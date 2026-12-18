@@ -4,7 +4,7 @@ import type {
   TracearrIdentity,
   TracearrMediaStats,
 } from '@server/api/tracearr';
-import TracearrAPI from '@server/api/tracearr';
+import TracearrAPI, { TracearrUnavailableError } from '@server/api/tracearr';
 import { MediaStatus, MediaType } from '@server/constants/media';
 import { getRepository } from '@server/datasource';
 import Media from '@server/entity/Media';
@@ -130,6 +130,14 @@ describe('tracearr identity matching', () => {
 
   it('returns null when nothing matches', () => {
     assert.equal(findIdentity(user(), [identity('a')]), null);
+  });
+
+  it('lists a user when any matching identity watched, not only the best', () => {
+    const best = identity('best', { plex_account_id: '5001' });
+    const other = identity('other', { accounts: [account('5001')] });
+    const u = user();
+    assert.deepEqual(usersOfIdentities([u], [best, other], ['other']), [u]);
+    assert.deepEqual(usersOfIdentities([u], [best, other], ['nobody']), []);
   });
 
   it('maps several users to one identity', () => {
@@ -283,6 +291,26 @@ describe('getMediaWatchData', () => {
     assert.equal(
       result.tracearrUrl,
       'http://tracearr.internal.test/media/media-1'
+    );
+  });
+
+  it('strips the api path from the link base', async () => {
+    getSettings().tracearr = {
+      url: 'https://tracearr.example.test/api/v2/public/',
+      apiKey: 'test-key',
+    };
+    const media = await saveMedia(MediaType.MOVIE);
+    mock.method(TracearrAPI.prototype, 'getMediaStats', async () =>
+      stats(1, 1, 1)
+    );
+    mock.method(TracearrAPI.prototype, 'getMediaWatchers', async () => []);
+    mock.method(TracearrAPI.prototype, 'getUsers', async () => []);
+
+    const result = await getMediaWatchData(media);
+
+    assert.equal(
+      result.tracearrUrl,
+      'https://tracearr.example.test/media/media-1'
     );
   });
 });
@@ -446,6 +474,60 @@ describe('getUserWatchData', () => {
       result.recentlyWatched.map((media) => media.tmdbId),
       Array.from({ length: 20 }, (_, i) => i + 4)
     );
+  });
+
+  it('skips a show whose lookup fails with a plain error', async () => {
+    configure();
+    const m = await saveMedia(MediaType.MOVIE, 200);
+    const s = await saveMedia(MediaType.TV, 100);
+    mockClient([episode('show-bad'), movie(200), episode('show-s')]);
+    mock.method(TracearrAPI.prototype, 'getMedia', async (ref: string) => {
+      if (ref === 'show-bad') {
+        throw new Error('Tracearr request failed with status 403');
+      }
+      return { id: ref, media_type: 'show', tmdb_id: 100, tvdb_id: null };
+    });
+
+    const result = await getUserWatchData(owner);
+
+    assert.deepEqual(
+      result.recentlyWatched.map((media) => media.id),
+      [m.id, s.id]
+    );
+  });
+
+  it('rejects when a show lookup reports an outage', async () => {
+    configure();
+    mockClient([episode('show-a'), episode('show-b')]);
+    mock.method(TracearrAPI.prototype, 'getMedia', async (ref: string) => {
+      if (ref === 'show-b') {
+        throw new TracearrUnavailableError();
+      }
+      return { id: ref, media_type: 'show', tmdb_id: 100, tvdb_id: null };
+    });
+
+    await assert.rejects(getUserWatchData(owner), TracearrUnavailableError);
+  });
+
+  it('looks up at most four shows at a time', async () => {
+    configure();
+    mockClient(
+      Array.from({ length: 10 }, (_, i) => episode(`show-${i}`)),
+      {}
+    );
+    let running = 0;
+    let peak = 0;
+    mock.method(TracearrAPI.prototype, 'getMedia', async () => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running--;
+      return null;
+    });
+
+    await getUserWatchData(owner);
+
+    assert.equal(peak, 4);
   });
 
   it('skips records without ids', async () => {

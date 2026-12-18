@@ -1,5 +1,11 @@
-import type { TracearrIdentity } from '@server/api/tracearr';
-import TracearrAPI from '@server/api/tracearr';
+import type {
+  TracearrHistoryRecord,
+  TracearrIdentity,
+} from '@server/api/tracearr';
+import TracearrAPI, {
+  TracearrUnavailableError,
+  tracearrWebBase,
+} from '@server/api/tracearr';
 import { MediaType } from '@server/constants/media';
 import { getRepository } from '@server/datasource';
 import Media from '@server/entity/Media';
@@ -82,10 +88,11 @@ export function usersOfIdentities<U extends MatchableUser>(
   identityIds: string[]
 ): U[] {
   const wanted = new Set(identityIds);
-  return users.filter((user) => {
-    const found = findIdentity(user, identities);
-    return !!found && wanted.has(found.id);
-  });
+  return users.filter((user) =>
+    identities.some(
+      (identity) => wanted.has(identity.id) && matchRule(user, identity) > 0
+    )
+  );
 }
 
 export async function getMediaWatchData(
@@ -115,7 +122,7 @@ export async function getMediaWatchData(
     .getMany();
 
   const { url, externalUrl } = getSettings().tracearr;
-  const baseUrl = (externalUrl || url || '').replace(/\/+$/, '');
+  const baseUrl = tracearrWebBase(externalUrl || url || '');
 
   return {
     data: {
@@ -133,6 +140,47 @@ export async function getMediaWatchData(
 }
 
 const RECENTLY_WATCHED_LIMIT = 20;
+const SHOW_LOOKUP_CONCURRENCY = 4;
+
+// Resolves each distinct show once, a few at a time. A plain failure skips
+// that show; an outage aborts the whole lookup.
+async function lookupShows(
+  client: TracearrAPI,
+  history: TracearrHistoryRecord[]
+): Promise<Map<string, number | null>> {
+  const ids = [
+    ...new Set(
+      history.flatMap((record) =>
+        record.media_type === 'episode' && record.show_media_id
+          ? [record.show_media_id]
+          : []
+      )
+    ),
+  ];
+  const result = new Map<string, number | null>();
+  let next = 0;
+  const worker = async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      try {
+        const show = await client.getMedia(id);
+        result.set(id, show?.tmdb_id ?? null);
+      } catch (e) {
+        if (e instanceof TracearrUnavailableError) {
+          throw e;
+        }
+        result.set(id, null);
+      }
+    }
+  };
+  await Promise.all(
+    Array.from(
+      { length: Math.min(SHOW_LOOKUP_CONCURRENCY, ids.length) },
+      worker
+    )
+  );
+  return result;
+}
 
 export async function getUserWatchData(
   user: MatchableUser
@@ -146,7 +194,7 @@ export async function getUserWatchData(
   const stats = await client.getUserStats(identity.id);
   const history = await client.getUserHistory(identity.id);
 
-  const showTmdbIds = new Map<string, number | null>();
+  const showTmdbIds = await lookupShows(client, history);
   const keys: { tmdbId: number; mediaType: MediaType }[] = [];
   const seen = new Set<string>();
 
@@ -157,10 +205,6 @@ export async function getUserWatchData(
       tmdbId = record.tmdb_id;
       mediaType = MediaType.MOVIE;
     } else if (record.media_type === 'episode' && record.show_media_id) {
-      if (!showTmdbIds.has(record.show_media_id)) {
-        const show = await client.getMedia(record.show_media_id);
-        showTmdbIds.set(record.show_media_id, show?.tmdb_id ?? null);
-      }
       tmdbId = showTmdbIds.get(record.show_media_id) ?? null;
       mediaType = MediaType.TV;
     } else {

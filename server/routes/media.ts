@@ -2,6 +2,7 @@ import RadarrAPI from '@server/api/servarr/radarr';
 import SonarrAPI from '@server/api/servarr/sonarr';
 import TautulliAPI from '@server/api/tautulli';
 import TheMovieDb from '@server/api/themoviedb';
+import { TracearrUnavailableError } from '@server/api/tracearr';
 import { MediaStatus, MediaType } from '@server/constants/media';
 import { getRepository } from '@server/datasource';
 import Media from '@server/entity/Media';
@@ -322,11 +323,14 @@ mediaRoutes.get<{ id: string }, MediaWatchDataResponse>(
       try {
         return res.status(200).json(await getMediaWatchData(media));
       } catch (e) {
-        logger.error('Something went wrong fetching media watch data', {
-          label: 'Tracearr',
-          errorMessage: e.message,
-          mediaId: req.params.id,
-        });
+        logger[e instanceof TracearrUnavailableError ? 'warn' : 'error'](
+          'Something went wrong fetching media watch data',
+          {
+            label: 'Tracearr',
+            errorMessage: e.message,
+            mediaId: req.params.id,
+          }
+        );
         return next({ status: 500, message: 'Failed to fetch watch data.' });
       }
     }

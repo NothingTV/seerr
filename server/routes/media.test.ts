@@ -180,7 +180,11 @@ describe('GET /media/:id/watch_data', () => {
     mock.restoreAll();
     const settings = getSettings();
     settings.tracearr = {};
-    settings.tautulli = {};
+    Object.assign(settings.tautulli, {
+      hostname: undefined,
+      port: undefined,
+      apiKey: undefined,
+    });
   });
 
   it('serves tracearr data when tracearr is configured', async () => {

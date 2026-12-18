@@ -7,6 +7,7 @@ import { getSettings } from '@server/lib/settings';
 import { checkUser, isAuthenticated } from '@server/middleware/auth';
 import authRoutes from '@server/routes/auth';
 import { setupTestDb } from '@server/test/db';
+import axios from 'axios';
 import type { Express } from 'express';
 import express from 'express';
 import session from 'express-session';
@@ -91,6 +92,24 @@ describe('settings/tracearr', () => {
     assert.strictEqual(res.body.message, 'Unable to connect to Tracearr.');
     assert.strictEqual(getSettings().tracearr.url, 'http://old.test');
     assert.strictEqual(getSettings().tracearr.apiKey, 'old_key');
+  });
+
+  it('refuses an address that answers 404 and keeps the old settings', async () => {
+    getSettings().tracearr = { url: 'http://old.test', apiKey: 'old_key' };
+    getServers.mock.restore();
+    mock.method(axios, 'create', () => ({
+      get: async () => {
+        throw { response: { status: 404 } };
+      },
+      interceptors: { request: { use: () => 0 } },
+    }));
+
+    const agent = await loginAs('admin@seerr.dev');
+    const res = await agent.post('/settings/tracearr').send(body);
+
+    assert.strictEqual(res.status, 500);
+    assert.strictEqual(res.body.message, 'Unable to connect to Tracearr.');
+    assert.strictEqual(getSettings().tracearr.url, 'http://old.test');
   });
 
   it('clears the settings without a connection test', async () => {
