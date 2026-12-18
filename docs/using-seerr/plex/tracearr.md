@@ -1,0 +1,89 @@
+---
+title: Tracearr
+description: Learn how to show watch data from Tracearr in Seerr
+sidebar_position: 3
+---
+
+# Tracearr
+
+[Tracearr](https://github.com/connorgallopo/Tracearr) monitors your media servers and records who watched what. Seerr can read this watch data from Tracearr. Because Tracearr knows every Plex server you connect to it, the numbers cover all your servers together, which makes Tracearr a good fit next to [Multiple Plex Servers](./multiple-servers).
+
+Tracearr is optional. Without it, Seerr behaves exactly as before.
+
+## What Tracearr Adds
+
+When Tracearr is configured, Seerr shows:
+
+- **Watch statistics on a title.** The **Manage** sidebar of a movie or series shows the play counts (all time, last 30 days, last 7 days) and the Seerr users who watched it, summed over all servers. Administrators only.
+- **An Open in Tracearr link** in the same sidebar, which leads to the title in Tracearr.
+- **Play count and Recently Watched on user profiles**, taken from the watch history of that user.
+- **A Popular on Our Servers row on the home page**, with the most watched movies and series of the last 30 days. Every signed-in user sees it. The row only contains titles, no user names and no numbers.
+
+## Prerequisites
+
+- A running Tracearr instance that Seerr can reach over the network.
+- The owner of the Tracearr instance, who creates the API key.
+
+## Set Up Tracearr
+
+### 1. Create a public API key in Tracearr
+
+In Tracearr, open the settings and create a **public API key**. The key starts with `trr_pub_`. It belongs to the owner of the Tracearr instance and has no restricted permissions, so treat it like a password. Copy it when it is shown.
+
+### 2. Enter it in Seerr
+
+Open **Settings → Plex** and scroll to **Tracearr Settings**, directly below Tautulli.
+
+| Field | Meaning | Example |
+|---|---|---|
+| **URL** | Address Seerr uses to reach Tracearr | `https://tracearr.example.com` |
+| **API Key** | The public API key from Tracearr | `trr_pub_xxxxxxxx` |
+| **External URL** | Optional. Address used for the **Open in Tracearr** link in your browser. If empty, the URL is used. | `https://tracearr.example.com` |
+
+Click **Save Changes**. Seerr tests the connection with the new values before it keeps them. If the test fails (wrong address, wrong key, Tracearr offline), the settings stay as they were and Seerr shows **Unable to connect to Tracearr.**
+
+To remove Tracearr, clear the URL and save. A cleared URL is saved without a connection test.
+
+:::info
+The URL must not end in a trailing slash. Set the External URL when Seerr reaches Tracearr through an internal address (for example inside a Docker network) that your browser cannot open.
+:::
+
+## Tracearr and Tautulli
+
+Tracearr takes precedence. If both Tracearr and Tautulli are configured, Seerr reads watch data from Tracearr only and does not ask Tautulli. The data of the two services is never mixed. The **Open in Tautulli** link is not affected by this and still appears while Tautulli is configured. To go back to Tautulli, clear the Tracearr URL.
+
+## How Users Are Matched
+
+Tracearr describes people as identities, each with one or more media server accounts. Seerr matches its users to identities by their Plex account. Users without a Plex account in Seerr have no Tracearr data. This is not an error. Jellyfin and Emby users are not matched.
+
+The first rule that applies is used:
+
+1. The Plex ID of the Seerr user equals the **Plex account ID** stored on the Tracearr identity.
+2. The Plex ID equals the **user ID of a current Plex account** of the identity.
+3. The Plex ID equals the user ID of a **removed** Plex account of the identity.
+4. **Owner rule:** The identity has a Plex account with the user ID `1`, and either its user name equals the Plex user name of the Seerr user, or the e-mail address of the identity equals the e-mail address of the Seerr user. Capitalisation is ignored.
+
+Two details are worth knowing:
+
+- **The user ID `1` never matches by ID.** Plex reports the owner of a server as user `1` on that server. With two servers this ID is ambiguous, so rules 2 and 3 skip it and the owner rule (4) is used instead. If the owner does not show up, check that the Plex user name or the e-mail address in Seerr is the same as in Tracearr.
+- **One match per user.** If several identities match a user, the one found by the earliest rule wins. If rules tie, the first in Tracearr's order is used. Counts are not added up. If several Seerr users match the same identity, all of them belong to it.
+
+## What Is Not Shown
+
+- **No 4K split.** Tracearr counts per title, not per version, so the 4K figures of the sidebar stay empty.
+- **No numbers per server.** Counts are always the sum over all servers.
+- **Recently Watched is limited.** It uses the 100 most recent plays of the user, lists each title once, newest first, with at most 20 titles. Episodes count for their series. Only titles that Seerr knows as media are listed.
+- **Unknown titles.** A title Tracearr does not know shows no watch data.
+
+## If Tracearr Is Down
+
+Seerr never waits long for Tracearr. Requests time out after 5 seconds. After a failure, Seerr treats Tracearr as unavailable for 60 seconds and does not ask it during that time. The Tracearr spots stay empty (no statistics in the sidebar, no Recently Watched, no home page row), and all pages keep loading. Errors are written to the log with the label `Tracearr`.
+
+Results are cached in memory for a short time (title and user data for 5 minutes, the user list for 1 hour, the popular titles for 15 minutes), so changes in Tracearr can take a few minutes to appear. Saving the Tracearr settings clears the caches.
+
+## Troubleshooting
+
+- **"Unable to connect to Tracearr." when saving:** check the URL, that Tracearr is reachable from the Seerr host, and that the key is a valid public API key.
+- **A user shows no data:** the user needs a linked Plex account, and Tracearr must have seen a matching account. See [How Users Are Matched](#how-users-are-matched).
+- **The home page row is missing:** the row only appears when Tracearr returns titles. Administrators can switch it on or off with **Customize Discover** on the home page.
+- **Check the logs** under **Settings → Logs** and look for the label `Tracearr`.
