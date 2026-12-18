@@ -51,11 +51,13 @@ import notificationRoutes from './notifications';
 import plexServerRoutes from './plexServers';
 import radarrRoutes from './radarr';
 import sonarrRoutes from './sonarr';
+import tracearrRoutes from './tracearr';
 
 const settingsRoutes = Router();
 
 settingsRoutes.use('/notifications', notificationRoutes);
 settingsRoutes.use('/plex/servers', plexServerRoutes);
+settingsRoutes.use('/tracearr', tracearrRoutes);
 settingsRoutes.use('/radarr', radarrRoutes);
 settingsRoutes.use('/sonarr', sonarrRoutes);
 settingsRoutes.use('/discover', discoverSettingRoutes);

@@ -2,6 +2,7 @@ import RadarrAPI from '@server/api/servarr/radarr';
 import SonarrAPI from '@server/api/servarr/sonarr';
 import TautulliAPI from '@server/api/tautulli';
 import TheMovieDb from '@server/api/themoviedb';
+import { TracearrUnavailableError } from '@server/api/tracearr';
 import { MediaStatus, MediaType } from '@server/constants/media';
 import { getRepository } from '@server/datasource';
 import Media from '@server/entity/Media';
@@ -13,6 +14,7 @@ import type {
 } from '@server/interfaces/api/mediaInterfaces';
 import { Permission } from '@server/lib/permissions';
 import { getSettings } from '@server/lib/settings';
+import { getMediaWatchData, isTracearrConfigured } from '@server/lib/tracearr';
 import logger from '@server/logger';
 import { isAuthenticated } from '@server/middleware/auth';
 import { Router } from 'express';
@@ -309,6 +311,30 @@ mediaRoutes.get<{ id: string }, MediaWatchDataResponse>(
   '/:id/watch_data',
   isAuthenticated(Permission.ADMIN),
   async (req, res, next) => {
+    if (isTracearrConfigured()) {
+      const media = await getRepository(Media).findOne({
+        where: { id: Number(req.params.id) },
+      });
+
+      if (!media) {
+        return next({ status: 404, message: 'Media does not exist.' });
+      }
+
+      try {
+        return res.status(200).json(await getMediaWatchData(media));
+      } catch (e) {
+        logger[e instanceof TracearrUnavailableError ? 'warn' : 'error'](
+          'Something went wrong fetching media watch data',
+          {
+            label: 'Tracearr',
+            errorMessage: e.message,
+            mediaId: req.params.id,
+          }
+        );
+        return next({ status: 500, message: 'Failed to fetch watch data.' });
+      }
+    }
+
     const settings = getSettings().tautulli;
 
     if (!settings.hostname || !settings.port || !settings.apiKey) {

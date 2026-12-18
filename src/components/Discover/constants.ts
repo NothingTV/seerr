@@ -75,6 +75,7 @@ export const sliderTitles = defineMessages('components.Discover', {
   upcoming: 'Upcoming Movies',
   trending: 'Trending',
   plexwatchlist: 'Your Watchlist',
+  tracearrpopular: 'Popular on Our Servers',
   moviegenres: 'Movie Genres',
   tvgenres: 'Series Genres',
   studios: 'Studios',

@@ -1,6 +1,7 @@
 import JellyfinAPI from '@server/api/jellyfin';
 import PlexTvAPI from '@server/api/plextv';
 import TautulliAPI from '@server/api/tautulli';
+import { TracearrUnavailableError } from '@server/api/tracearr';
 import { MediaType } from '@server/constants/media';
 import { MediaServerType } from '@server/constants/server';
 import { UserType } from '@server/constants/user';
@@ -24,6 +25,7 @@ import {
   pickHomeServer,
 } from '@server/lib/plexServers';
 import { getSettings } from '@server/lib/settings';
+import { getUserWatchData, isTracearrConfigured } from '@server/lib/tracearr';
 import logger from '@server/logger';
 import { isAuthenticated } from '@server/middleware/auth';
 import { getHostname } from '@server/utils/getHostname';
@@ -886,6 +888,35 @@ router.get<{ id: string }, UserWatchDataResponse>(
   '/:id/watch_data',
   isOwnProfileOrAdmin(),
   async (req, res, next) => {
+    if (isTracearrConfigured()) {
+      try {
+        const user = await getRepository(User).findOneOrFail({
+          where: { id: Number(req.params.id) },
+          select: {
+            id: true,
+            plexId: true,
+            plexUsername: true,
+            email: true,
+          },
+        });
+
+        return res.status(200).json(await getUserWatchData(user));
+      } catch (e) {
+        logger[e instanceof TracearrUnavailableError ? 'warn' : 'error'](
+          'Something went wrong fetching user watch data',
+          {
+            label: 'Tracearr',
+            errorMessage: e.message,
+            userId: req.params.id,
+          }
+        );
+        return next({
+          status: 500,
+          message: 'Failed to fetch user watch data.',
+        });
+      }
+    }
+
     const settings = getSettings().tautulli;
 
     if (!settings.hostname || !settings.port || !settings.apiKey) {

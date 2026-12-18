@@ -3,8 +3,10 @@ import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 
 import RadarrAPI from '@server/api/servarr/radarr';
 import SonarrAPI from '@server/api/servarr/sonarr';
+import TautulliAPI from '@server/api/tautulli';
 import TheMovieDb from '@server/api/themoviedb';
 import type { TmdbTvDetails } from '@server/api/themoviedb/interfaces';
+import TracearrAPI, { TracearrUnavailableError } from '@server/api/tracearr';
 import { MediaStatus, MediaType } from '@server/constants/media';
 import { getRepository } from '@server/datasource';
 import Media from '@server/entity/Media';
@@ -145,4 +147,104 @@ describe('DELETE /media/:id/file', () => {
       assert.deepStrictEqual(deletedFrom, ['http://localhost:7000/api/v3']);
     });
   }
+});
+
+describe('GET /media/:id/watch_data', () => {
+  const saveMovie = () =>
+    getRepository(Media).save(
+      new Media({
+        mediaType: MediaType.MOVIE,
+        tmdbId: 4242,
+        status: MediaStatus.AVAILABLE,
+        status4k: MediaStatus.UNKNOWN,
+        ratingKey: 'rating-1',
+      })
+    );
+
+  const configureTracearr = () => {
+    getSettings().tracearr = {
+      url: 'http://tracearr.internal.test',
+      apiKey: 'test-key',
+    };
+  };
+
+  const configureTautulli = () => {
+    Object.assign(getSettings().tautulli, {
+      hostname: 'localhost',
+      port: 8181,
+      apiKey: 'test-key',
+    });
+  };
+
+  afterEach(() => {
+    mock.restoreAll();
+    const settings = getSettings();
+    settings.tracearr = {};
+    Object.assign(settings.tautulli, {
+      hostname: undefined,
+      port: undefined,
+      apiKey: undefined,
+    });
+  });
+
+  it('serves tracearr data when tracearr is configured', async () => {
+    configureTracearr();
+    const media = await saveMovie();
+    const tautulli = mock.method(
+      TautulliAPI.prototype,
+      'getMediaWatchStats',
+      async () => []
+    );
+    mock.method(TracearrAPI.prototype, 'getMediaStats', async () => ({
+      media_id: 'media-1',
+      windows: {
+        all_time: { combined: { plays: 9 } },
+        last_30: { combined: { plays: 4 } },
+        last_7: { combined: { plays: 2 } },
+      },
+    }));
+    mock.method(TracearrAPI.prototype, 'getMediaWatchers', async () => []);
+    mock.method(TracearrAPI.prototype, 'getUsers', async () => []);
+
+    const agent = await loginAs('admin@seerr.dev', 'test1234');
+    const res = await agent.get(`/media/${media.id}/watch_data`);
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.data.playCount, 9);
+    assert.strictEqual(tautulli.mock.callCount(), 0);
+  });
+
+  it('answers 500 when tracearr is unavailable', async () => {
+    configureTracearr();
+    const media = await saveMovie();
+    mock.method(TracearrAPI.prototype, 'getMediaStats', async () => {
+      throw new TracearrUnavailableError('down');
+    });
+
+    const agent = await loginAs('admin@seerr.dev', 'test1234');
+    const res = await agent.get(`/media/${media.id}/watch_data`);
+
+    assert.strictEqual(res.status, 500);
+    assert.strictEqual(res.body.message, 'Failed to fetch watch data.');
+  });
+
+  it('still uses tautulli when tracearr is not configured', async () => {
+    configureTautulli();
+    const media = await saveMovie();
+    const stats = mock.method(
+      TautulliAPI.prototype,
+      'getMediaWatchStats',
+      async () => [{ query_days: 0, total_plays: 3 }]
+    );
+    mock.method(TautulliAPI.prototype, 'getMediaWatchUsers', async () => []);
+
+    const agent = await loginAs('admin@seerr.dev', 'test1234');
+    const res = await agent.get(`/media/${media.id}/watch_data`);
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(stats.mock.callCount(), 1);
+    assert.strictEqual(res.body.data.playCount, 3);
+    assert.deepStrictEqual(res.body.data.users, []);
+    assert.strictEqual(res.body.tracearrUrl, undefined);
+  });
 });
