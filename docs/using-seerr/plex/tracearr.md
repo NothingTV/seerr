@@ -16,7 +16,7 @@ When Tracearr is configured, Seerr shows:
 
 - **Watch statistics on a title.** The **Manage** sidebar of a movie or series shows the play counts (all time, last 30 days, last 7 days) and the Seerr users who watched it, summed over all servers. Administrators only.
 - **An Open in Tracearr link** in the same sidebar, which leads to the title in Tracearr.
-- **Play count and Recently Watched on user profiles**, taken from the watch history of that user.
+- **Recently Watched on user profiles**, taken from the watch history of that user.
 - **A Popular on Our Servers row on the home page**, with the most watched movies and series of the last 30 days. Every signed-in user sees it. The row only contains titles, no user names and no numbers.
 
 ## Prerequisites
@@ -28,7 +28,7 @@ When Tracearr is configured, Seerr shows:
 
 ### 1. Create a public API key in Tracearr
 
-In Tracearr, open the settings and create a **public API key**. The key starts with `trr_pub_`. It belongs to the owner of the Tracearr instance and has no restricted permissions, so treat it like a password. Copy it when it is shown.
+In Tracearr, open the settings and create a **public API key**. The key starts with `trr_pub_`. It belongs to the owner of the Tracearr instance so treat it like a password. Copy it when it is shown.
 
 ### 2. Enter it in Seerr
 
@@ -54,7 +54,7 @@ Tracearr takes precedence. If both Tracearr and Tautulli are configured, Seerr r
 
 ## How Users Are Matched
 
-Tracearr describes people as identities, each with one or more media server accounts. Seerr matches its users to identities by their Plex account. Users without a Plex account in Seerr have no Tracearr data. This is not an error. Jellyfin and Emby users are not matched.
+Tracearr describes people as identities, each with one or more media server accounts. Seerr matches its users to identities by their Plex account. A user who has no Plex ID in Seerr can only match through the owner rule below, otherwise the user has no Tracearr data. This is not an error. Jellyfin and Emby users are not matched.
 
 The first rule that applies is used:
 
@@ -77,7 +77,7 @@ Two details are worth knowing:
 
 ## If Tracearr Is Down
 
-Seerr never waits long for Tracearr. Requests time out after 5 seconds. After a failure, Seerr treats Tracearr as unavailable for 60 seconds and does not ask it during that time. The Tracearr spots stay empty (no statistics in the sidebar, no Recently Watched, no home page row), and all pages keep loading. Errors are written to the log with the label `Tracearr`.
+Seerr never waits long for Tracearr. Requests time out after 5 seconds. After a connection failure or server error, Seerr treats Tracearr as unavailable for 60 seconds and does not ask it during that time. The Tracearr spots stay empty (no statistics in the sidebar, no Recently Watched, no home page row), and all pages keep loading. Errors are written to the log with the label `Tracearr`.
 
 Results are cached in memory for a short time (title and user data for 5 minutes, the user list for 1 hour, the popular titles for 15 minutes), so changes in Tracearr can take a few minutes to appear. Saving the Tracearr settings clears the caches.
 
