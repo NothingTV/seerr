@@ -805,6 +805,7 @@
   "components.Settings.toastPlexRefreshSuccess": "Plex Serverliste erfolgreich abgerufen!",
   "components.Settings.toastTautulliSettingsFailure": "Beim Speichern der Tautulli Einstellungen ist etwas schief gegangen.",
   "components.Settings.toastTautulliSettingsSuccess": "Tautulli Einstellungen erfolgreich gespeichert!",
+  "components.Settings.toastTracearrConnectFailure": "Keine Verbindung zu Tracearr. Prüfe URL und API-Schlüssel.",
   "components.Settings.toastTracearrSettingsFailure": "Beim Speichern der Tracearr-Einstellungen ist ein Fehler aufgetreten.",
   "components.Settings.toastTracearrSettingsSuccess": "Tracearr-Einstellungen erfolgreich gespeichert!",
   "components.Settings.tracearrApiKey": "API-Schlüssel",

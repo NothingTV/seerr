@@ -1357,6 +1357,7 @@
   "components.Settings.toastPlexSyncFailure": "Failed to sync Plex libraries.",
   "components.Settings.toastTautulliSettingsFailure": "Something went wrong while saving Tautulli settings.",
   "components.Settings.toastTautulliSettingsSuccess": "Tautulli settings saved successfully!",
+  "components.Settings.toastTracearrConnectFailure": "Unable to connect to Tracearr. Check the URL and the API key.",
   "components.Settings.toastTracearrSettingsFailure": "Something went wrong while saving Tracearr settings.",
   "components.Settings.toastTracearrSettingsSuccess": "Tracearr settings saved successfully!",
   "components.Settings.toggleLibraryFailure": "Failed to update library.",

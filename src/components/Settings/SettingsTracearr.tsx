@@ -23,6 +23,8 @@ const messages = defineMessages('components.Settings', {
   validationUrl: 'You must provide a valid URL',
   validationUrlTrailingSlash: 'URL must not end in a trailing slash',
   toastTracearrSettingsSuccess: 'Tracearr settings saved successfully!',
+  toastTracearrConnectFailure:
+    'Unable to connect to Tracearr. Check the URL and the API key.',
   toastTracearrSettingsFailure:
     'Something went wrong while saving Tracearr settings.',
 });
@@ -90,10 +92,16 @@ const SettingsTracearr = () => {
               }
             );
           } catch (e) {
+            const status = axios.isAxiosError(e)
+              ? e.response?.status
+              : undefined;
             const serverMessage =
-              axios.isAxiosError(e) && e.response?.status === 400
-                ? (e.response.data as { message?: string })?.message
-                : undefined;
+              status === 400
+                ? (e as { response: { data?: { message?: string } } }).response
+                    .data?.message
+                : status === 500
+                  ? intl.formatMessage(messages.toastTracearrConnectFailure)
+                  : undefined;
             addToast(
               serverMessage ??
                 intl.formatMessage(messages.toastTracearrSettingsFailure),
