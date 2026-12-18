@@ -83,7 +83,7 @@ Results are cached in memory for a short time (title and user data for 5 minutes
 
 ## Troubleshooting
 
-- **"Unable to connect to Tracearr." when saving:** check the URL, that Tracearr is reachable from the Seerr host, and that the key is a valid public API key.
+- **"Unable to connect to Tracearr. Check the URL and the API key." when saving:** check the URL, that Tracearr is reachable from the Seerr host, and that the key is a valid public API key.
 - **A user shows no data:** the user needs a Plex account ID in Seerr (or must match the owner rule), and Tracearr must have seen a matching account. See [How Users Are Matched](#how-users-are-matched).
 - **The home page row is missing:** the row only appears when Tracearr returns titles. Administrators can switch it on or off with **Customize Discover** on the home page.
 - **Check the logs** under **Settings → Logs** and look for the label `Tracearr`.

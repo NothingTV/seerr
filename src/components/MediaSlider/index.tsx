@@ -108,7 +108,7 @@ const MediaSlider = ({
     }
   }, [titles, setSize, size, data, onNewTitles]);
 
-  if (hideWhenEmpty && data && titles.length === 0) {
+  if (hideWhenEmpty && titles.length === 0) {
     return null;
   }
 
