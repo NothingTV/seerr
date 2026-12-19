@@ -149,5 +149,5 @@ export const paletteCss = (
   if (isHexColor(branding.gradientEndColor)) {
     rules.push(declarations('gradient', branding.gradientEndColor));
   }
-  return rules.length ? `:root{${rules.join('')}}` : '';
+  return rules.length ? `:root:root{${rules.join('')}}` : '';
 };

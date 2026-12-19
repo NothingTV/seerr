@@ -80,6 +80,8 @@ describe('paletteCss', () => {
 
   it('only overrides the colours that are set', () => {
     const css = paletteCss({ accentColor: '#10b981' });
+    // Doubled selector so it beats the :root defaults whatever the CSS order.
+    assert.ok(css.startsWith(':root:root{'));
     assert.ok(css.includes('--color-accent-600: 16 185 129'));
     assert.ok(!css.includes('--color-gradient-'));
   });
