@@ -17,11 +17,15 @@ There are two logos:
 - **Full logo**: a horizontal logo used in the sidebar and in e-mail notifications.
 - **Stacked logo**: a logo used on the login, setup and password reset pages.
 
-Accepted formats are PNG, JPEG, WebP and SVG, with a maximum file size of 5 MB. SVG files that contain scripts, event handlers, `javascript:` links or character references (`&#…`) are rejected.
+Accepted formats are PNG, JPEG, WebP and SVG, with a maximum file size of 5 MB. SVG files that contain scripts, event handlers, `javascript:` links or character references (`&#…`) are rejected. SVG files with `<!ENTITY …>` declarations, which are common in Illustrator exports, are rejected as well. Re-export such a file as a plain SVG or as a PNG.
+
+:::note
+If Seerr runs behind a reverse proxy, the proxy may limit the size of request bodies (the nginx default is 1 MB). Allow at least 5 MB, otherwise logo uploads fail.
+:::
 
 ## Icon
 
-The icon is a single square image. Upload a PNG, JPEG or WebP image of at least 512 × 512 px, or an SVG. Seerr generates all the sizes it needs from this image:
+The icon is a single square image. Upload a PNG, JPEG or WebP image of at least 512 × 512 px, or an SVG. Seerr generates all the sizes it needs from this image in your browser when you upload it, so the server does not need to process the image:
 
 - the favicon,
 - the Apple touch icon,
