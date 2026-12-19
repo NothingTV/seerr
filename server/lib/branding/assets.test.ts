@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import type { IconVariant, LogoAsset } from '@server/lib/branding/constants';
 import type * as SettingsModule from '@server/lib/settings';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import type * as AssetsModule from './assets';
@@ -88,12 +89,34 @@ describe('branding assets', () => {
       );
       assert.equal(a.isSafeSvg(svg), true);
     });
+
+    it('rejects obfuscated payloads', () => {
+      for (const payload of [
+        '<svg><a href="&#106;avascript:x"/></svg>',
+        '<svg><a href="java\tscript:x"/></svg>',
+        '<svg><a href="java\nscript:x"/></svg>',
+        '<svg><animate attributeName="href" values="&#x6a;avascript:x"/></svg>',
+      ]) {
+        assert.equal(a.isSafeSvg(Buffer.from(payload)), false, payload);
+      }
+    });
+  });
+
+  describe('pngSize', () => {
+    it('reads IHDR dimensions', () => {
+      assert.equal(a.pngSize(Buffer.alloc(10)), null);
+      assert.equal(a.pngSize(Buffer.alloc(40)), null);
+      const b = png(16);
+      b.writeUInt32BE(8, 20);
+      assert.deepEqual(a.pngSize(b), { width: 16, height: 8 });
+    });
   });
 
   describe('logos', () => {
     it('replaces a logo of another format', async () => {
-      await a.saveLogo('logo-full', svg);
-      await a.saveLogo('logo-full', png(1));
+      const v1 = await a.saveLogo('logo-full', svg);
+      const v2 = await a.saveLogo('logo-full', png(1));
+      assert.notEqual(v1, v2);
       const files = readdirSync(a.brandingDir()).filter((f) =>
         f.startsWith('logo-full')
       );
@@ -116,6 +139,25 @@ describe('branding assets', () => {
       );
       assert.equal(getBranding().logoFull, version);
       assert.ok(existsSync(path.join(a.brandingDir(), 'logo-full.svg')));
+    });
+
+    it('rejects unknown asset names without touching the disk', async () => {
+      const before = readdirSync(tmp).sort();
+      await assert.rejects(
+        a.saveLogo('../x' as LogoAsset, svg),
+        a.BrandingError
+      );
+      await assert.rejects(
+        a.saveLogo('constructor' as LogoAsset, svg),
+        a.BrandingError
+      );
+      await assert.rejects(a.removeLogo('../x' as LogoAsset), a.BrandingError);
+      await assert.rejects(
+        a.stageIconVariant('../x' as IconVariant, png(16)),
+        a.BrandingError
+      );
+      assert.deepEqual(readdirSync(tmp).sort(), before);
+      assert.ok(!existsSync(path.join(tmp, 'x.svg')));
     });
 
     it('falls back to the default when the file is missing', async () => {
@@ -152,6 +194,17 @@ describe('branding assets', () => {
       await assert.rejects(a.commitIcon(), a.BrandingError);
       assert.equal(getBranding().icon, undefined);
       assert.equal((await a.resolveBrandingFile('icon-32'))?.custom, false);
+    });
+
+    it('keeps the previous icon when a later commit is incomplete', async () => {
+      for (const [v, s] of ICONS) {
+        await a.stageIconVariant(v, png(s));
+      }
+      const version = await a.commitIcon();
+      await a.stageIconVariant('icon-16', png(16));
+      await assert.rejects(a.commitIcon(), a.BrandingError);
+      assert.equal(getBranding().icon, version);
+      assert.equal((await a.resolveBrandingFile('icon-32'))?.custom, true);
     });
 
     it('commits a full set and removes it again', async () => {

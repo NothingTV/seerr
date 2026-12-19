@@ -52,7 +52,20 @@ const ensureDir = async (dir: string): Promise<void> => {
 const hasOwn = (obj: object, key: string): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key);
 
-const newVersion = (): string => Date.now().toString(36);
+function assertLogoAsset(asset: string): asserts asset is LogoAsset {
+  if (!hasOwn(LOGO_ASSETS, asset)) {
+    throw new BrandingError('Unknown logo.');
+  }
+}
+
+function assertIconVariant(variant: string): asserts variant is IconVariant {
+  if (!hasOwn(ICON_VARIANTS, variant)) {
+    throw new BrandingError('Unknown icon variant.');
+  }
+}
+
+const newVersion = (): string =>
+  Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 export const pngSize = (
   buf: Buffer
@@ -104,10 +117,21 @@ export const detectImageType = (buf: Buffer): ImageType | null => {
   return null;
 };
 
-export const isSafeSvg = (buf: Buffer): boolean =>
-  !/<script|<foreignObject|\bon[a-z]+\s*=|javascript:|<!ENTITY/i.test(
-    buf.toString('utf-8')
-  );
+export const isSafeSvg = (buf: Buffer): boolean => {
+  const text = buf.toString('utf-8');
+  // Character references can spell out blocked strings (&#106;avascript:)
+  if (text.includes('&#')) {
+    return false;
+  }
+  if (
+    /<script|<foreignObject|\bon[a-z]+\s*=|javascript:|<!ENTITY/i.test(text)
+  ) {
+    return false;
+  }
+  // Control characters and whitespace inside a URL scheme are ignored by browsers
+  // eslint-disable-next-line no-control-regex
+  return !/javascript:/i.test(text.replace(/[\x00-\x20]/g, ''));
+};
 
 const writeAtomic = async (target: string, body: Buffer): Promise<void> => {
   const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
@@ -152,6 +176,7 @@ export const saveLogo = async (
   asset: LogoAsset,
   body: Buffer
 ): Promise<string> => {
+  assertLogoAsset(asset);
   const type = detectImageType(body);
   if (!type) {
     throw new BrandingError('Unsupported image type.');
@@ -171,6 +196,7 @@ export const saveLogo = async (
 };
 
 export const removeLogo = async (asset: LogoAsset): Promise<void> => {
+  assertLogoAsset(asset);
   await removeLogoFiles(asset);
   await setBranding(LOGO_ASSETS[asset].setting, undefined);
 };
@@ -179,6 +205,7 @@ export const stageIconVariant = async (
   variant: IconVariant,
   body: Buffer
 ): Promise<void> => {
+  assertIconVariant(variant);
   const { size } = ICON_VARIANTS[variant];
   const dims = pngSize(body);
   if (!dims) {
