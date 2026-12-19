@@ -1,3 +1,4 @@
+import Announcement from '@app/components/Layout/Announcement';
 import MobileMenu from '@app/components/Layout/MobileMenu';
 import PullToRefresh from '@app/components/Layout/PullToRefresh';
 import SearchInput from '@app/components/Layout/SearchInput';
@@ -126,6 +127,7 @@ const Layout = ({ children }: LayoutProps) => {
         <main className="relative top-16 z-0 focus:outline-none" tabIndex={0}>
           <div className="mb-6">
             <div className="max-w-8xl mx-auto px-4">
+              <Announcement />
               <UserWarnings />
               {children}
             </div>
