@@ -637,6 +637,13 @@ components:
         gradientEndColor:
           type: string
           example: '#0ea5e9'
+    AnnouncementSettings:
+      type: object
+      properties:
+        message:
+          type: string
+          maxLength: 500
+          example: 'Maintenance tonight at 22:00'
     TracearrSettings:
       type: object
       properties:
@@ -3275,6 +3282,58 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BrandingSettings'
+  /settings/announcement:
+    get:
+      summary: Get announcement
+      description: Retrieves the current announcement message.
+      tags:
+        - settings
+      responses:
+        '200':
+          description: Current announcement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementSettings'
+    post:
+      summary: Update announcement
+      description: Sets the announcement message. The message is trimmed; an empty message clears the announcement.
+      tags:
+        - settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - message
+              properties:
+                message:
+                  type: string
+                  example: 'Maintenance tonight at 22:00'
+      responses:
+        '200':
+          description: Updated announcement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementSettings'
+        '400':
+          description: Message is not a string or is too long
+  /announcement:
+    get:
+      summary: Get announcement
+      description: Retrieves the current announcement message for any signed-in user.
+      tags:
+        - other
+      responses:
+        '200':
+          description: Current announcement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementSettings'
   /settings/tracearr:
     get:
       summary: Get Tracearr settings
