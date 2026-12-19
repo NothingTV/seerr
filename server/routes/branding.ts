@@ -16,6 +16,28 @@ const MANIFEST_ICONS: Record<string, string> = {
   '512x512:maskable': 'icon-512-maskable',
 };
 
+// sendFile ignores paths with a dot-folder unless the file is given relative to a root
+const sendBrandingFile = (
+  res: Response,
+  filePath: string,
+  next: (err?: unknown) => void
+) =>
+  res.sendFile(
+    path.basename(filePath),
+    { root: path.dirname(filePath) },
+    (err) => {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code;
+      if (
+        err &&
+        !res.headersSent &&
+        code !== 'ECONNABORTED' &&
+        code !== 'EPIPE'
+      ) {
+        next(err);
+      }
+    }
+  );
+
 const brandingRoutes = Router();
 
 brandingRoutes.get('/:name', async (req, res, next) => {
@@ -26,15 +48,17 @@ brandingRoutes.get('/:name', async (req, res, next) => {
     }
 
     res.type(file.contentType);
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    // Only versioned urls can be cached safely; others revalidate via ETag
+    res.setHeader(
+      'Cache-Control',
+      req.query.v ? 'public, max-age=86400' : 'no-cache'
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     if (file.contentType === 'image/svg+xml') {
       // Primary defence for uploaded SVGs: no script, no network, no framing tricks
       res.setHeader('Content-Security-Policy', SVG_CSP);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
     }
-    return res.sendFile(file.filePath, (err) => {
-      if (err) next(err);
-    });
+    return sendBrandingFile(res, file.filePath, next);
   } catch (e) {
     return next(e);
   }
@@ -85,15 +109,11 @@ export const faviconHandler = async (
       const file = await resolveBrandingFile('icon-32');
       if (file?.custom) {
         res.type('image/png');
-        return res.sendFile(file.filePath, (err) => {
-          if (err) next(err);
-        });
+        return sendBrandingFile(res, file.filePath, next);
       }
     }
     res.type('image/x-icon');
-    return res.sendFile(path.join(publicDir, 'favicon.ico'), (err) => {
-      if (err) next(err);
-    });
+    return sendBrandingFile(res, path.join(publicDir, 'favicon.ico'), next);
   } catch (e) {
     return next(e);
   }

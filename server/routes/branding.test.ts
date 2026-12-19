@@ -10,8 +10,9 @@ import type { Express } from 'express';
 import type supertest from 'supertest';
 import type { Response } from 'supertest';
 
-// Keep custom files out of the repo's config folder (modules read it on import)
-const tmp = mkdtempSync(path.join(os.tmpdir(), 'branding-public-'));
+// Keep custom files out of the repo's config folder (modules read it on import).
+// The dot in the folder name guards against sendFile ignoring dot-folders.
+const tmp = mkdtempSync(path.join(os.tmpdir(), '.branding-public-'));
 process.env.CONFIG_DIRECTORY = tmp;
 
 const ICONS = [
@@ -101,7 +102,33 @@ describe('public branding delivery', () => {
       "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
     );
     assert.strictEqual(res.headers['x-content-type-options'], 'nosniff');
+    assert.strictEqual(res.headers['cache-control'], 'no-cache');
+  });
+
+  it('only caches long when the url is versioned', async () => {
+    const res = await request(app).get('/branding/logo-full?v=abc');
+    assert.strictEqual(res.status, 200);
     assert.strictEqual(res.headers['cache-control'], 'public, max-age=86400');
+  });
+
+  it('serves a custom SVG logo from a dot-folder with hardening headers', async () => {
+    await assets.saveLogo(
+      'logo-full',
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+    );
+    const res = await request(app)
+      .get('/branding/logo-full')
+      .buffer()
+      .parse(binary);
+    assert.strictEqual(res.status, 200);
+    assert.match(res.headers['content-type'], /^image\/svg\+xml/);
+    assert.match((res.body as Buffer).toString(), /^<svg/);
+    assert.strictEqual(
+      res.headers['content-security-policy'],
+      "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+    );
+    assert.strictEqual(res.headers['x-content-type-options'], 'nosniff');
+    await assets.removeLogo('logo-full');
   });
 
   it('serves a custom icon as PNG without the SVG headers', async () => {
@@ -114,6 +141,7 @@ describe('public branding delivery', () => {
     assert.match(res.headers['content-type'], /^image\/png/);
     assert.ok((res.body as Buffer).equals(png(192)));
     assert.strictEqual(res.headers['content-security-policy'], undefined);
+    assert.strictEqual(res.headers['x-content-type-options'], 'nosniff');
   });
 
   it('returns 404 for unknown names and path tricks', async () => {

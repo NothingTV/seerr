@@ -155,6 +155,27 @@ describe('settings/branding', () => {
     assert.strictEqual(s.branding.gradientEndColor, '#0ea5e9');
   });
 
+  it('treats the stock colours as unset', async () => {
+    const agent = await loginAs('admin@seerr.dev');
+    const s = settingsMod.getSettings();
+
+    let res = await agent
+      .post(BASE)
+      .send({ accentColor: '#10b981', gradientEndColor: '#0ea5e9' });
+    assert.strictEqual(res.status, 200);
+
+    res = await agent.post(BASE).send({ accentColor: '#4F46E5' });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(s.branding.accentColor, undefined);
+    assert.strictEqual(res.body.accentColor, undefined);
+
+    res = await agent.post(BASE).send({ gradientEndColor: '#9333EA' });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(s.branding.gradientEndColor, undefined);
+
+    s.branding = {};
+  });
+
   it('accepts an SVG logo through the request validator', async () => {
     const agent = await loginAs('admin@seerr.dev');
     const res = await agent

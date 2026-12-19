@@ -7,6 +7,8 @@ import {
   stageIconVariant,
 } from '@server/lib/branding/assets';
 import {
+  DEFAULT_ACCENT_COLOR,
+  DEFAULT_GRADIENT_END_COLOR,
   ICON_VARIANTS,
   LOGO_ASSETS,
   type IconVariant,
@@ -51,10 +53,19 @@ brandingRoutes.post(
         continue;
       }
       const value = req.body[key];
+      const stockDefault =
+        key === 'accentColor'
+          ? DEFAULT_ACCENT_COLOR
+          : DEFAULT_GRADIENT_END_COLOR;
+      // The stock colour is the absence of a setting (keeps the stock palette)
       if (value === null) {
         delete branding[key];
       } else if (isHexColor(value)) {
-        branding[key] = value.toLowerCase();
+        if (value.toLowerCase() === stockDefault) {
+          delete branding[key];
+        } else {
+          branding[key] = value.toLowerCase();
+        }
       } else {
         throw new BrandingError('Invalid colour.');
       }
