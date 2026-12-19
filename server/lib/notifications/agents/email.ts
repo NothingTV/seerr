@@ -103,7 +103,7 @@ class EmailAgent
     const logoUrl = usePublicLogo
       ? PUBLIC_LOGO_URL
       : applicationUrl
-        ? `${applicationUrl}/logo_full.svg`
+        ? `${applicationUrl}/branding/logo-full`
         : undefined;
 
     if (type === Notification.TEST_NOTIFICATION) {

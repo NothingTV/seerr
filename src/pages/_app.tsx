@@ -218,6 +218,7 @@ const CoreApp: Omit<NextAppComponentType, 'origGetInitialProps'> = ({
                 />
                 <PWAHeader
                   applicationTitle={currentSettings.applicationTitle}
+                  branding={currentSettings.branding}
                 />
               </Head>
               <StatusChecker />
