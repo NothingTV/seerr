@@ -3,6 +3,31 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --color-accent-50: 238 242 255;
+    --color-accent-100: 224 231 255;
+    --color-accent-200: 199 210 254;
+    --color-accent-300: 165 180 252;
+    --color-accent-400: 129 140 248;
+    --color-accent-500: 99 102 241;
+    --color-accent-600: 79 70 229;
+    --color-accent-700: 67 56 202;
+    --color-accent-800: 55 48 163;
+    --color-accent-900: 49 46 129;
+    --color-accent-950: 30 27 75;
+    --color-gradient-50: 250 245 255;
+    --color-gradient-100: 243 232 255;
+    --color-gradient-200: 233 213 255;
+    --color-gradient-300: 216 180 254;
+    --color-gradient-400: 192 132 252;
+    --color-gradient-500: 168 85 247;
+    --color-gradient-600: 147 51 234;
+    --color-gradient-700: 126 34 206;
+    --color-gradient-800: 107 33 168;
+    --color-gradient-900: 88 28 135;
+    --color-gradient-950: 59 7 100;
+  }
+
   html {
     min-height: calc(100% + env(safe-area-inset-top));
     padding: env(safe-area-inset-top) env(safe-area-inset-right)

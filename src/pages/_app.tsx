@@ -1,3 +1,4 @@
+import BrandingStyle from '@app/components/BrandingStyle';
 import Layout from '@app/components/Layout';
 import LoadingBar from '@app/components/LoadingBar';
 import PWAHeader from '@app/components/PWAHeader';
@@ -208,6 +209,7 @@ const CoreApp: Omit<NextAppComponentType, 'origGetInitialProps'> = ({
           <LoadingBar />
           <SettingsProvider currentSettings={currentSettings}>
             <InteractionProvider>
+              <BrandingStyle />
               <Head>
                 <title>{currentSettings.applicationTitle}</title>
                 <meta
