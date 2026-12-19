@@ -7776,7 +7776,7 @@ paths:
           example: available
           schema:
             type: string
-            enum: [available, partial, processing, pending, unknown, deleted]
+            enum: [available, partial, processing, pending, unknown]
       requestBody:
         content:
           application/json:
