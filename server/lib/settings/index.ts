@@ -83,6 +83,18 @@ export interface TracearrSettings {
   externalUrl?: string;
 }
 
+export interface BrandingSettings {
+  logoFull?: string;
+  logoStacked?: string;
+  icon?: string;
+  accentColor?: string;
+  gradientEndColor?: string;
+}
+
+export interface AnnouncementSettings {
+  message: string;
+}
+
 export interface DVRSettings {
   id: number;
   name: string;
@@ -237,6 +249,7 @@ interface FullPublicSettings extends PublicSettings {
   youtubeUrl: string;
   versionCheck: boolean;
   plexClientIdentifier: string;
+  branding: BrandingSettings;
 }
 
 export interface NotificationAgentConfig {
@@ -404,6 +417,8 @@ export interface AllSettings {
   jellyfin: JellyfinSettings;
   tautulli: TautulliSettings;
   tracearr: TracearrSettings;
+  branding: BrandingSettings;
+  announcement: AnnouncementSettings;
   radarr: RadarrSettings[];
   sonarr: SonarrSettings[];
   public: PublicSettings;
@@ -481,6 +496,8 @@ class Settings {
       plexServerSeq: 0,
       tautulli: {},
       tracearr: {},
+      branding: {},
+      announcement: { message: '' },
       metadataSettings: {
         tv: MetadataProviderType.TMDB,
         anime: MetadataProviderType.TMDB,
@@ -707,6 +724,22 @@ class Settings {
     this.data.tracearr = data;
   }
 
+  get branding(): BrandingSettings {
+    return this.data.branding;
+  }
+
+  set branding(data: BrandingSettings) {
+    this.data.branding = data;
+  }
+
+  get announcement(): AnnouncementSettings {
+    return this.data.announcement;
+  }
+
+  set announcement(data: AnnouncementSettings) {
+    this.data.announcement = data;
+  }
+
   get metadataSettings(): MetadataSettings {
     return this.data.metadataSettings;
   }
@@ -793,6 +826,7 @@ class Settings {
       youtubeUrl: this.data.main.youtubeUrl,
       versionCheck: this.data.main.versionCheck,
       plexClientIdentifier: this.data.clientId,
+      branding: this.data.branding,
     };
   }
 

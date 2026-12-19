@@ -266,6 +266,7 @@ CoreApp.getInitialProps = async (initialProps) => {
     youtubeUrl: '',
     versionCheck: true,
     plexClientIdentifier: '',
+    branding: {},
   };
 
   if (ctx.res) {
