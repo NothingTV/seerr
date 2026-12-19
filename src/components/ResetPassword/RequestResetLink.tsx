@@ -64,6 +64,7 @@ const ResetPassword = () => {
             src={brandingUrl('logo-stacked', currentSettings.branding)}
             alt="Logo"
             fill
+            className="object-contain"
           />
         </div>
         <h2 className="mt-12 text-center text-3xl font-extrabold leading-9 text-gray-100">

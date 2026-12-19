@@ -135,6 +135,7 @@ const Setup = () => {
             src={brandingUrl('logo-stacked', settings.currentSettings.branding)}
             alt="Logo"
             fill
+            className="object-contain"
           />
         </div>
         <AppDataWarning />

@@ -132,6 +132,8 @@ const CoreApp: Omit<NextAppComponentType, 'origGetInitialProps'> = ({
   let component: React.ReactNode;
   const [loadedMessages, setMessages] = useState<MessagesType>(messages);
   const [currentLocale, setLocale] = useState<AvailableLocale>(locale);
+  // Client-side navigation gets empty default settings; keep the server-rendered branding
+  const [branding] = useState(currentSettings.branding);
   useScrollRestoration();
 
   useEffect(() => {
@@ -218,7 +220,7 @@ const CoreApp: Omit<NextAppComponentType, 'origGetInitialProps'> = ({
                 />
                 <PWAHeader
                   applicationTitle={currentSettings.applicationTitle}
-                  branding={currentSettings.branding}
+                  branding={branding}
                 />
               </Head>
               <StatusChecker />

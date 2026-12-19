@@ -199,6 +199,7 @@ const Sidebar = ({
                             src={brandingUrl('logo-full', branding)}
                             alt="Logo"
                             fill
+                            className="object-contain"
                           />
                         </Link>
                       </span>
@@ -266,6 +267,7 @@ const Sidebar = ({
                       src={brandingUrl('logo-full', branding)}
                       alt="Logo"
                       fill
+                      className="object-contain"
                       loading="eager"
                     />
                   </Link>
