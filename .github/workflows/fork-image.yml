@@ -1,0 +1,91 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+# Builds the image of this fork and pushes it to the GitHub Container
+# Registry only. The upstream "Seerr CI" workflow also pushes to Docker Hub
+# and should be disabled in a fork.
+#
+# The upstream Dockerfile starts from Docker Hardened Images (dhi.io), which
+# needs a Docker login. To build without extra secrets, this workflow swaps
+# that base for the public Node image upstream pins in Dockerfile.local and
+# adds the build tools the hardened -dev image ships (needed to compile
+# sqlite3 on Alpine). The final image gets no build tools. The swap happens
+# only in the runner; the Dockerfile in the repo stays as is.
+name: Fork Image
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build & push image (linux/amd64)
+    if: github.repository != 'seerr-team/seerr'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Use the public Node base image
+        run: |
+          base=$(sed -n 's/^FROM \(node:[^ ]*\).*/\1/p' Dockerfile.local)
+          test -n "$base"
+          sed -i -E "s#^FROM dhi\.io/node:[^ ]+#FROM ${base}#; s#chown node:node /app#mkdir -p /app \&\& chown node:node /app#; s#^RUN corepack enable\$#RUN apk add --no-cache python3 make g++ \&\& corepack enable#" Dockerfile
+          if grep -q 'dhi\.io' Dockerfile; then
+            echo 'Dockerfile still references dhi.io' >&2
+            exit 1
+          fi
+          grep -nE '^FROM|chown node:node /app|corepack enable' Dockerfile
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Commit timestamp
+        id: ts
+        run: echo "TIMESTAMP=$(git log -1 --pretty=%ct)" >> "$GITHUB_OUTPUT"
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+
+      - name: Build & push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            COMMIT_TAG=${{ github.sha }}
+            BUILD_VERSION=${{ github.ref_name }}
+            SOURCE_DATE_EPOCH=${{ steps.ts.outputs.TIMESTAMP }}
+          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha,scope=fork-image
+          cache-to: type=gha,mode=max,scope=fork-image
+          provenance: false
