@@ -12,6 +12,8 @@ import { InformationCircleIcon } from '@heroicons/react/24/solid';
 import type { IconVariant } from '@server/lib/branding/constants';
 import {
   ANNOUNCEMENT_MAX_LENGTH,
+  DEFAULT_ACCENT_COLOR,
+  DEFAULT_GRADIENT_END_COLOR,
   ICON_VARIANTS,
 } from '@server/lib/branding/constants';
 import { isHexColor } from '@server/lib/branding/palette';
@@ -42,7 +44,7 @@ const messages = defineMessages('components.Settings.SettingsAppearance', {
     'Choose the accent colour and the end colour of the gradient.',
   accentColor: 'Accent colour',
   gradientEndColor: 'Gradient end colour',
-  invalidColor: 'Enter a colour like #6366f1.',
+  invalidColor: 'Enter a colour like #4f46e5.',
   preview: 'Preview',
   previewButton: 'Sample button',
   announcement: 'Announcement',
@@ -67,8 +69,6 @@ const messages = defineMessages('components.Settings.SettingsAppearance', {
     'Something went wrong while saving the announcement.',
 });
 
-const DEFAULT_ACCENT = '#6366f1';
-const DEFAULT_GRADIENT_END = '#a855f7';
 const LOGO_ACCEPT = 'image/png,image/jpeg,image/webp,image/svg+xml';
 
 const mimeFor = (file: File): string =>
@@ -226,9 +226,9 @@ const SettingsAppearance = () => {
   const [gradientDraft, setGradientDraft] = useState<string>();
   const [messageDraft, setMessageDraft] = useState<string>();
 
-  const accent = accentDraft ?? branding?.accentColor ?? DEFAULT_ACCENT;
+  const accent = accentDraft ?? branding?.accentColor ?? DEFAULT_ACCENT_COLOR;
   const gradientEnd =
-    gradientDraft ?? branding?.gradientEndColor ?? DEFAULT_GRADIENT_END;
+    gradientDraft ?? branding?.gradientEndColor ?? DEFAULT_GRADIENT_END_COLOR;
   const message = messageDraft ?? announcement?.message ?? '';
   const colorsValid = isHexColor(accent) && isHexColor(gradientEnd);
 
@@ -447,7 +447,9 @@ const SettingsAppearance = () => {
               tabIndex={-1}
               className="rounded-md px-4 py-2 text-sm font-medium text-white"
               style={{
-                backgroundColor: isHexColor(accent) ? accent : DEFAULT_ACCENT,
+                backgroundColor: isHexColor(accent)
+                  ? accent
+                  : DEFAULT_ACCENT_COLOR,
               }}
             >
               {intl.formatMessage(messages.previewButton)}
@@ -456,9 +458,11 @@ const SettingsAppearance = () => {
               className="h-4 w-full max-w-md rounded-md"
               style={{
                 backgroundImage: `linear-gradient(to right, ${
-                  isHexColor(accent) ? accent : DEFAULT_ACCENT
+                  isHexColor(accent) ? accent : DEFAULT_ACCENT_COLOR
                 }, ${
-                  isHexColor(gradientEnd) ? gradientEnd : DEFAULT_GRADIENT_END
+                  isHexColor(gradientEnd)
+                    ? gradientEnd
+                    : DEFAULT_GRADIENT_END_COLOR
                 })`,
               }}
             />

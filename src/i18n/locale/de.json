@@ -620,7 +620,7 @@
   "components.Settings.SettingsAppearance.iconTip": "Quadratisches PNG, JPG, WebP oder SVG mit mindestens 512 x 512 px. Alle Favicon- und App-Symbolgrößen werden daraus erzeugt.",
   "components.Settings.SettingsAppearance.iconTooSmall": "Das Bild muss mindestens 512 x 512 px groß sein.",
   "components.Settings.SettingsAppearance.iconUnreadable": "Das Bild konnte nicht gelesen werden.",
-  "components.Settings.SettingsAppearance.invalidColor": "Gib eine Farbe wie #6366f1 ein.",
+  "components.Settings.SettingsAppearance.invalidColor": "Gib eine Farbe wie #4f46e5 ein.",
   "components.Settings.SettingsAppearance.logoFull": "Logo (breit)",
   "components.Settings.SettingsAppearance.logoFullTip": "Wird in der Seitenleiste und auf der Anmeldeseite angezeigt.",
   "components.Settings.SettingsAppearance.logoStacked": "Logo (gestapelt)",

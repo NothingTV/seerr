@@ -968,7 +968,7 @@
   "components.Settings.SettingsAppearance.iconTip": "Square PNG, JPG, WebP or SVG, at least 512 x 512 px. All favicon and app icon sizes are generated from it.",
   "components.Settings.SettingsAppearance.iconTooSmall": "The image must be at least 512 x 512 px.",
   "components.Settings.SettingsAppearance.iconUnreadable": "The image could not be read.",
-  "components.Settings.SettingsAppearance.invalidColor": "Enter a colour like #6366f1.",
+  "components.Settings.SettingsAppearance.invalidColor": "Enter a colour like #4f46e5.",
   "components.Settings.SettingsAppearance.logoFull": "Logo (wide)",
   "components.Settings.SettingsAppearance.logoFullTip": "Shown in the sidebar and on the login page.",
   "components.Settings.SettingsAppearance.logoStacked": "Logo (stacked)",

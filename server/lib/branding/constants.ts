@@ -69,3 +69,7 @@ export const PALETTE_STOPS = [
 export type PaletteStop = (typeof PALETTE_STOPS)[number];
 
 export const ANNOUNCEMENT_MAX_LENGTH = 500;
+
+// Stock look: indigo-600 to purple-600 (palette stop 600 is the picked colour).
+export const DEFAULT_ACCENT_COLOR = '#4f46e5';
+export const DEFAULT_GRADIENT_END_COLOR = '#9333ea';
