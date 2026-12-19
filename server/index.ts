@@ -23,6 +23,10 @@ import logger from '@server/logger';
 import clearCookies from '@server/middleware/clearcookies';
 import routes from '@server/routes';
 import avatarproxy from '@server/routes/avatarproxy';
+import brandingRoutes, {
+  faviconHandler,
+  manifestHandler,
+} from '@server/routes/branding';
 import imageproxy from '@server/routes/imageproxy';
 import { appDataPermissions } from '@server/utils/appDataVolume';
 import { getAppVersion } from '@server/utils/appVersion';
@@ -260,6 +264,9 @@ app
 
     // Do not set cookies so CDNs can cache them
     server.use('/imageproxy', clearCookies, imageproxy);
+    server.use('/branding', clearCookies, brandingRoutes);
+    server.get('/site.webmanifest', manifestHandler);
+    server.get('/favicon.ico', faviconHandler);
     server.use('/avatarproxy', clearCookies, avatarproxy);
 
     server.get('*path', (req, res) => handle(req, res));
