@@ -1,4 +1,5 @@
 import Button from '@app/components/Common/Button';
+import { AnnouncementBanner } from '@app/components/Layout/Announcement';
 import useToasts from '@app/hooks/useToasts';
 import globalMessages from '@app/i18n/globalMessages';
 import { IconSourceError, renderIconVariants } from '@app/utils/brandingIcons';
@@ -8,7 +9,6 @@ import {
   ArrowPathIcon,
   ArrowUpTrayIcon,
 } from '@heroicons/react/24/outline';
-import { InformationCircleIcon } from '@heroicons/react/24/solid';
 import type { IconVariant } from '@server/lib/branding/constants';
 import {
   ANNOUNCEMENT_MAX_LENGTH,
@@ -22,7 +22,6 @@ import type { BrandingSettings } from '@server/lib/settings';
 import axios from 'axios';
 import { useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
-import ReactMarkdown from 'react-markdown';
 import useSWR, { mutate } from 'swr';
 
 const messages = defineMessages('components.Settings.SettingsAppearance', {
@@ -30,9 +29,9 @@ const messages = defineMessages('components.Settings.SettingsAppearance', {
   logosAndIconDescription:
     'Replace the logos and the app icon. Without a custom file, the default is used.',
   logoFull: 'Logo (wide)',
-  logoFullTip: 'Shown in the sidebar and on the login page.',
+  logoFullTip: 'Shown in the sidebar and in e-mail notifications.',
   logoStacked: 'Logo (stacked)',
-  logoStackedTip: 'Shown on the setup and password reset pages.',
+  logoStackedTip: 'Shown on the login, setup and password reset pages.',
   icon: 'App icon',
   iconTip:
     'Square PNG, JPG, WebP or SVG, at least 512 x 512 px. All favicon and app icon sizes are generated from it.',
@@ -422,7 +421,16 @@ const SettingsAppearance = () => {
         className="section"
         onSubmit={(e) => {
           e.preventDefault();
-          saveColors({ accentColor: accent, gradientEndColor: gradientEnd });
+          // A colour equal to the stock default is stored as unset
+          const unlessDefault = (value: string, stock: string) =>
+            value.toLowerCase() === stock ? null : value;
+          saveColors({
+            accentColor: unlessDefault(accent, DEFAULT_ACCENT_COLOR),
+            gradientEndColor: unlessDefault(
+              gradientEnd,
+              DEFAULT_GRADIENT_END_COLOR
+            ),
+          });
         }}
       >
         <ColorInput
@@ -540,7 +548,7 @@ const SettingsAppearance = () => {
               {intl.formatMessage(messages.preview)}
             </span>
             <div className="form-input-area">
-              <AnnouncementPreview message={previewText} />
+              <AnnouncementBanner message={previewText} />
             </div>
           </div>
         )}
@@ -562,21 +570,5 @@ const SettingsAppearance = () => {
     </>
   );
 };
-
-// Same look as the live banner (src/components/Layout/Announcement).
-const AnnouncementPreview = ({ message }: { message: string }) => (
-  <div className="flex w-full items-start space-x-3 rounded-md border border-indigo-500 bg-indigo-500/20 p-4 text-gray-100">
-    <InformationCircleIcon className="mt-0.5 h-5 w-5 flex-shrink-0" />
-    <div className="min-w-0 flex-1 whitespace-pre-line break-words">
-      <ReactMarkdown
-        allowedElements={['p', 'a', 'strong', 'em']}
-        unwrapDisallowed
-        skipHtml
-      >
-        {message}
-      </ReactMarkdown>
-    </div>
-  </div>
-);
 
 export default SettingsAppearance;
