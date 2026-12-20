@@ -1,6 +1,7 @@
 import Badge from '@app/components/Common/Badge';
 import VersionStatus from '@app/components/Layout/VersionStatus';
 import useClickOutside from '@app/hooks/useClickOutside';
+import useSettings from '@app/hooks/useSettings';
 import { Permission, useUser } from '@app/hooks/useUser';
 import defineMessages from '@app/utils/defineMessages';
 import { Transition, TransitionChild } from '@headlessui/react';
@@ -15,6 +16,7 @@ import {
   UsersIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
+import { brandingUrl } from '@server/lib/branding/url';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
@@ -130,6 +132,7 @@ const Sidebar = ({
   const router = useRouter();
   const intl = useIntl();
   const { hasPermission } = useUser();
+  const { branding } = useSettings().currentSettings;
   useClickOutside(navRef, () => setClosed());
 
   useEffect(() => {
@@ -192,7 +195,12 @@ const Sidebar = ({
                     <div className="flex flex-shrink-0 items-center px-2">
                       <span className="w-full px-4 text-xl text-gray-50">
                         <Link href="/" className="relative block h-24 w-64">
-                          <Image src="/logo_full.svg" alt="Logo" fill />
+                          <Image
+                            src={brandingUrl('logo-full', branding)}
+                            alt="Logo"
+                            fill
+                            className="object-contain"
+                          />
                         </Link>
                       </span>
                     </div>
@@ -256,9 +264,10 @@ const Sidebar = ({
                 <span className="w-full px-4 py-2 text-2xl text-gray-50">
                   <Link href="/" className="relative block h-24">
                     <Image
-                      src="/logo_full.svg"
+                      src={brandingUrl('logo-full', branding)}
                       alt="Logo"
                       fill
+                      className="object-contain"
                       loading="eager"
                     />
                   </Link>

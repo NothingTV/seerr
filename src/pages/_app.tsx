@@ -1,3 +1,4 @@
+import BrandingStyle from '@app/components/BrandingStyle';
 import Layout from '@app/components/Layout';
 import LoadingBar from '@app/components/LoadingBar';
 import PWAHeader from '@app/components/PWAHeader';
@@ -131,6 +132,8 @@ const CoreApp: Omit<NextAppComponentType, 'origGetInitialProps'> = ({
   let component: React.ReactNode;
   const [loadedMessages, setMessages] = useState<MessagesType>(messages);
   const [currentLocale, setLocale] = useState<AvailableLocale>(locale);
+  // Client-side navigation gets empty default settings; keep the server-rendered branding
+  const [branding] = useState(currentSettings.branding);
   useScrollRestoration();
 
   useEffect(() => {
@@ -208,6 +211,7 @@ const CoreApp: Omit<NextAppComponentType, 'origGetInitialProps'> = ({
           <LoadingBar />
           <SettingsProvider currentSettings={currentSettings}>
             <InteractionProvider>
+              <BrandingStyle />
               <Head>
                 <title>{currentSettings.applicationTitle}</title>
                 <meta
@@ -216,6 +220,7 @@ const CoreApp: Omit<NextAppComponentType, 'origGetInitialProps'> = ({
                 />
                 <PWAHeader
                   applicationTitle={currentSettings.applicationTitle}
+                  branding={branding}
                 />
               </Head>
               <StatusChecker />
@@ -266,6 +271,7 @@ CoreApp.getInitialProps = async (initialProps) => {
     youtubeUrl: '',
     versionCheck: true,
     plexClientIdentifier: '',
+    branding: {},
   };
 
   if (ctx.res) {

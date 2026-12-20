@@ -76,7 +76,7 @@ self.addEventListener('push', (event) => {
   const options = {
     body: payload.message,
     badge: 'badge-128x128.png',
-    icon: payload.image ? payload.image : 'android-chrome-192x192.png',
+    icon: payload.image ? payload.image : 'branding/icon-192',
     vibrate: [100, 50, 100],
     data: {
       dateOfArrival: Date.now(),

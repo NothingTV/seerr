@@ -6,7 +6,7 @@ sidebar_position: 3
 
 # Tracearr
 
-[Tracearr](https://github.com/connorgallopo/Tracearr) monitors your media servers and records who watched what. Seerr can read this watch data from Tracearr. Because Tracearr knows every Plex server you connect to it, the numbers cover all your servers together, which makes Tracearr a good fit next to [Multiple Plex Servers](./multiple-servers).
+[Tracearr](https://github.com/connorgallopo/Tracearr) monitors your media servers and records who watched what. Seerr can read this watch data from Tracearr. Because Tracearr knows every Plex server you connect to it, the numbers cover all your servers together, which makes Tracearr a good fit next to [Multiple Plex Servers](./multiple-servers.md).
 
 Tracearr is optional. Without it, Seerr works as before, with one exception: the **Popular on Our Servers** row appears in **Customize Discover** even without Tracearr, and stays hidden on the home page until Tracearr returns titles.
 

@@ -2,9 +2,11 @@ import Button from '@app/components/Common/Button';
 import ImageFader from '@app/components/Common/ImageFader';
 import SensitiveInput from '@app/components/Common/SensitiveInput';
 import LanguagePicker from '@app/components/Layout/LanguagePicker';
+import useSettings from '@app/hooks/useSettings';
 import globalMessages from '@app/i18n/globalMessages';
 import defineMessages from '@app/utils/defineMessages';
 import { LifebuoyIcon } from '@heroicons/react/24/outline';
+import { brandingUrl } from '@server/lib/branding/url';
 import axios from 'axios';
 import { Form, Formik } from 'formik';
 import Image from 'next/image';
@@ -29,6 +31,7 @@ const messages = defineMessages('components.ResetPassword', {
 
 const ResetPassword = () => {
   const intl = useIntl();
+  const { currentSettings } = useSettings();
   const router = useRouter();
   const [hasSubmitted, setSubmitted] = useState(false);
 
@@ -67,7 +70,12 @@ const ResetPassword = () => {
       </div>
       <div className="relative z-40 mt-10 flex flex-col items-center px-4 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="relative h-48 w-full max-w-full">
-          <Image src="/logo_stacked.svg" alt="Logo" fill />
+          <Image
+            src={brandingUrl('logo-stacked', currentSettings.branding)}
+            alt="Logo"
+            fill
+            className="object-contain"
+          />
         </div>
         <h2 className="mt-12 text-center text-3xl font-extrabold leading-9 text-gray-100">
           {intl.formatMessage(messages.resetpassword)}

@@ -619,6 +619,31 @@ components:
               type: string
               enum: [tvdb, tmdb]
               example: 'tvdb'
+    BrandingSettings:
+      type: object
+      properties:
+        logoFull:
+          type: string
+          description: Version of the custom full logo
+        logoStacked:
+          type: string
+          description: Version of the custom stacked logo
+        icon:
+          type: string
+          description: Version of the custom icon set
+        accentColor:
+          type: string
+          example: '#10b981'
+        gradientEndColor:
+          type: string
+          example: '#0ea5e9'
+    AnnouncementSettings:
+      type: object
+      properties:
+        message:
+          type: string
+          maxLength: 500
+          example: 'Maintenance tonight at 22:00'
     TracearrSettings:
       type: object
       properties:
@@ -3063,6 +3088,252 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TautulliSettings'
+  /settings/branding:
+    get:
+      summary: Get branding settings
+      description: Retrieves the current branding settings.
+      tags:
+        - settings
+      responses:
+        '200':
+          description: Updated branding settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingSettings'
+    post:
+      summary: Update branding colours
+      description: Sets the accent and gradient end colours. A key that is present is set (`#rrggbb`) or cleared (`null`); absent keys are left unchanged.
+      tags:
+        - settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                accentColor:
+                  type: string
+                  nullable: true
+                  example: '#10b981'
+                gradientEndColor:
+                  type: string
+                  nullable: true
+                  example: '#0ea5e9'
+      responses:
+        '200':
+          description: Updated branding settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingSettings'
+        '400':
+          description: Invalid colour
+  /settings/branding/logo-full:
+    put:
+      summary: Upload the full logo
+      description: Replaces the full logo. The request body is the raw image (PNG, JPEG, WebP or SVG, up to 5 MB).
+      tags:
+        - settings
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+          image/svg+xml:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Updated branding settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingSettings'
+        '400':
+          description: Unsupported or unsafe image
+        '413':
+          description: Image too large
+    delete:
+      summary: Remove the full logo
+      description: Reverts to the default full logo.
+      tags:
+        - settings
+      responses:
+        '200':
+          description: Updated branding settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingSettings'
+  /settings/branding/logo-stacked:
+    put:
+      summary: Upload the stacked logo
+      description: Replaces the stacked logo. The request body is the raw image (PNG, JPEG, WebP or SVG, up to 5 MB).
+      tags:
+        - settings
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+          image/svg+xml:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Updated branding settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingSettings'
+        '400':
+          description: Unsupported or unsafe image
+        '413':
+          description: Image too large
+    delete:
+      summary: Remove the stacked logo
+      description: Reverts to the default stacked logo.
+      tags:
+        - settings
+      responses:
+        '200':
+          description: Updated branding settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingSettings'
+  /settings/branding/icon/{variant}:
+    put:
+      summary: Stage an icon variant
+      description: Uploads one PNG of the icon set (up to 2 MB, exact size required). Nothing is applied until the icon is committed.
+      tags:
+        - settings
+      parameters:
+        - in: path
+          name: variant
+          required: true
+          schema:
+            type: string
+            example: icon-192
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: Variant staged
+        '400':
+          description: Not a PNG of the required size
+        '404':
+          description: Unknown icon variant
+        '413':
+          description: Image too large
+  /settings/branding/icon:
+    post:
+      summary: Commit the staged icon set
+      description: Applies the staged icon variants. Fails when a variant is missing.
+      tags:
+        - settings
+      responses:
+        '200':
+          description: Updated branding settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingSettings'
+        '400':
+          description: One or more icon variants are missing
+    delete:
+      summary: Remove the custom icon
+      description: Reverts to the default icon.
+      tags:
+        - settings
+      responses:
+        '200':
+          description: Updated branding settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingSettings'
+  /settings/announcement:
+    get:
+      summary: Get announcement
+      description: Retrieves the current announcement message.
+      tags:
+        - settings
+      responses:
+        '200':
+          description: Current announcement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementSettings'
+    post:
+      summary: Update announcement
+      description: Sets the announcement message. The message is trimmed; an empty message clears the announcement.
+      tags:
+        - settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - message
+              properties:
+                message:
+                  type: string
+                  example: 'Maintenance tonight at 22:00'
+      responses:
+        '200':
+          description: Updated announcement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementSettings'
+        '400':
+          description: Message is not a string or is too long
+  /announcement:
+    get:
+      summary: Get announcement
+      description: Retrieves the current announcement message for any signed-in user.
+      tags:
+        - other
+      responses:
+        '200':
+          description: Current announcement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementSettings'
   /settings/tracearr:
     get:
       summary: Get Tracearr settings

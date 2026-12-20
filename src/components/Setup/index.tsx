@@ -15,6 +15,7 @@ import useLocale from '@app/hooks/useLocale';
 import useSettings from '@app/hooks/useSettings';
 import defineMessages from '@app/utils/defineMessages';
 import { MediaServerType } from '@server/constants/server';
+import { brandingUrl } from '@server/lib/branding/url';
 import type { Library } from '@server/lib/settings';
 import axios from 'axios';
 import Image from 'next/image';
@@ -130,7 +131,12 @@ const Setup = () => {
       </div>
       <div className="relative z-40 px-4 sm:mx-auto sm:w-full sm:max-w-4xl">
         <div className="relative mb-10 h-48 max-w-full sm:mx-auto sm:h-64 sm:max-w-md">
-          <Image src="/logo_stacked.svg" alt="Logo" fill />
+          <Image
+            src={brandingUrl('logo-stacked', settings.currentSettings.branding)}
+            alt="Logo"
+            fill
+            className="object-contain"
+          />
         </div>
         <AppDataWarning />
         <nav className="relative z-50">
