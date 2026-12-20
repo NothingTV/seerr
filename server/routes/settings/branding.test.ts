@@ -211,6 +211,12 @@ describe('settings/branding', () => {
       .set('Content-Type', 'image/png')
       .send(Buffer.alloc(6 * 1024 * 1024));
     assert.strictEqual(res.status, 413);
+
+    res = await agent
+      .put(`${BASE}/logo-stacked`)
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify(['<svg>']));
+    assert.ok(res.status >= 400 && res.status < 500, String(res.status));
     assert.strictEqual(
       settingsMod.getSettings().branding.logoStacked,
       undefined

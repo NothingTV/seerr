@@ -2,10 +2,16 @@ import { resolveBrandingFile } from '@server/lib/branding/assets';
 import { getSettings } from '@server/lib/settings';
 import type { Request, Response } from 'express';
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import fs from 'fs/promises';
 import path from 'path';
 
 const publicDir = path.join(__dirname, '../../public');
+
+// These handlers read from disk, so they are rate limited like the logs route.
+// Generous, because one page load fetches several files and users behind a
+// proxy may share one address.
+export const brandingRateLimit = rateLimit({ windowMs: 60 * 1000, max: 1000 });
 
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
 

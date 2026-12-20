@@ -25,10 +25,12 @@ const logoBody = raw({ type: 'image/*', limit: '5mb' });
 const iconBody = raw({ type: 'image/png', limit: '2mb' });
 
 const bodyBuffer = (req: Request): Buffer => {
-  if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+  const body: unknown = req.body;
+  // express.json() turns a JSON upload into an array or object, never a Buffer
+  if (Array.isArray(body) || !Buffer.isBuffer(body) || body.length === 0) {
     throw new BrandingError('No image was provided.');
   }
-  return req.body;
+  return body;
 };
 
 // Route handlers are async; forward rejections (including BrandingError) to the error handler

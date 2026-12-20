@@ -24,6 +24,7 @@ import clearCookies from '@server/middleware/clearcookies';
 import routes from '@server/routes';
 import avatarproxy from '@server/routes/avatarproxy';
 import brandingRoutes, {
+  brandingRateLimit,
   faviconHandler,
   manifestHandler,
 } from '@server/routes/branding';
@@ -264,9 +265,9 @@ app
 
     // Do not set cookies so CDNs can cache them
     server.use('/imageproxy', clearCookies, imageproxy);
-    server.use('/branding', clearCookies, brandingRoutes);
-    server.get('/site.webmanifest', manifestHandler);
-    server.get('/favicon.ico', faviconHandler);
+    server.use('/branding', clearCookies, brandingRateLimit, brandingRoutes);
+    server.get('/site.webmanifest', brandingRateLimit, manifestHandler);
+    server.get('/favicon.ico', brandingRateLimit, faviconHandler);
     server.use('/avatarproxy', clearCookies, avatarproxy);
 
     server.get('*path', (req, res) => handle(req, res));
