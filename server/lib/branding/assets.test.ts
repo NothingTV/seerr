@@ -77,6 +77,46 @@ describe('branding assets', () => {
       assert.equal(a.detectImageType(Buffer.from('<html></html>')), null);
       assert.equal(a.detectImageType(Buffer.from([1, 2, 3, 4, 5, 6])), null);
     });
+
+    it('skips the xml prolog before the svg root', () => {
+      const detect = (text: string) => a.detectImageType(Buffer.from(text));
+      assert.equal(
+        detect(
+          '\uFEFF <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "svg11.dtd">\n<svg/>'
+        ),
+        'svg'
+      );
+      assert.equal(
+        detect('<!doctype svg [ <!ATTLIST svg a CDATA "]"> ] >\n<svg>'),
+        'svg'
+      );
+      assert.equal(detect('<?XML version="1.0"?><svg>'), 'svg');
+      assert.equal(detect('<!-- unterminated <svg></svg>'), null);
+      assert.equal(detect('<!-- a --> text <svg></svg>'), null);
+      assert.equal(detect('<svgx></svgx>'), null);
+    });
+
+    it('stays fast on crafted prologs', () => {
+      const prologs = [
+        ['<?xml', '?><?xml'],
+        ['<!--', '--><!--'],
+        ['<!doctype', '\t><!doctype'],
+        ['<!doctype[', ']><!doctype['],
+      ];
+      for (const repeats of [26, 100_000]) {
+        for (const [start, repeated] of prologs) {
+          const began = performance.now();
+          const result = a.detectImageType(
+            Buffer.from(start + repeated.repeat(repeats))
+          );
+          assert.equal(result, null);
+          assert.ok(
+            performance.now() - began < 250,
+            `${start} x${repeats} took too long`
+          );
+        }
+      }
+    });
   });
 
   describe('isSafeSvg', () => {

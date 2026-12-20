@@ -80,6 +80,35 @@ export const pngSize = (
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 };
 
+const skipWhitespace = (text: string, pos: number): number => {
+  while (pos < text.length && /\s/.test(text[pos])) {
+    pos++;
+  }
+  return pos;
+};
+
+// Index after the closing '>' of a doctype whose name starts at `pos`, or -1
+const doctypeEnd = (text: string, pos: number): number => {
+  while (pos < text.length && text[pos] !== '[' && text[pos] !== '>') {
+    pos++;
+  }
+  if (text[pos] === '>') {
+    return pos + 1;
+  }
+  // Internal subset: ends at the first ']' that is followed by '>'
+  let close = text.indexOf(']', pos);
+  while (close !== -1) {
+    const after = skipWhitespace(text, close + 1);
+    if (text[after] === '>') {
+      return after + 1;
+    }
+    close = text.indexOf(']', close + 1);
+  }
+  return -1;
+};
+
+// Walks the prolog with indexOf: a single regex for it backtracks exponentially
+// on crafted input and would block the server
 const looksLikeSvg = (buf: Buffer): boolean => {
   let text: string;
   try {
@@ -87,9 +116,27 @@ const looksLikeSvg = (buf: Buffer): boolean => {
   } catch {
     return false;
   }
-  const prolog =
-    /^\uFEFF?\s*(?:<\?xml[\s\S]*?\?>\s*|<!--[\s\S]*?-->\s*|<!DOCTYPE[^[>]*(?:\[[\s\S]*?\])?\s*>\s*)*<svg[\s>/]/i;
-  return prolog.test(text);
+  let pos = text.startsWith('\uFEFF') ? 1 : 0;
+  for (;;) {
+    pos = skipWhitespace(text, pos);
+    const head = text.slice(pos, pos + 9).toLowerCase();
+    let end: number;
+    if (head.startsWith('<?xml')) {
+      end = text.indexOf('?>', pos + 5);
+      end = end === -1 ? -1 : end + 2;
+    } else if (head.startsWith('<!--')) {
+      end = text.indexOf('-->', pos + 4);
+      end = end === -1 ? -1 : end + 3;
+    } else if (head === '<!doctype') {
+      end = doctypeEnd(text, pos + 9);
+    } else {
+      return /^<svg[\s>/]/i.test(text.slice(pos, pos + 5));
+    }
+    if (end === -1) {
+      return false;
+    }
+    pos = end;
+  }
 };
 
 export const detectImageType = (buf: Buffer): ImageType | null => {
@@ -276,15 +323,23 @@ export const resolveBrandingFile = async (
   let defaultFile: string;
   let customCandidates: string[];
 
-  if (hasOwn(LOGO_ASSETS, name)) {
-    const entry = LOGO_ASSETS[name as LogoAsset];
+  // File names are built from the matching constant key, never from the request
+  const logo = (Object.keys(LOGO_ASSETS) as LogoAsset[]).find(
+    (key) => key === name
+  );
+  const icon = (Object.keys(ICON_VARIANTS) as IconVariant[]).find(
+    (key) => key === name
+  );
+
+  if (logo) {
+    const entry = LOGO_ASSETS[logo];
     defaultFile = entry.defaultFile;
     customCandidates = branding[entry.setting]
-      ? Object.values(EXTENSIONS).map((ext) => `${name}.${ext}`)
+      ? Object.values(EXTENSIONS).map((ext) => `${logo}.${ext}`)
       : [];
-  } else if (hasOwn(ICON_VARIANTS, name)) {
-    defaultFile = ICON_VARIANTS[name as IconVariant].defaultFile;
-    customCandidates = branding.icon ? [`${name}.png`] : [];
+  } else if (icon) {
+    defaultFile = ICON_VARIANTS[icon].defaultFile;
+    customCandidates = branding.icon ? [`${icon}.png`] : [];
   } else {
     return null;
   }
