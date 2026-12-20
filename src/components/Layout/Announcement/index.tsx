@@ -13,7 +13,7 @@ export const AnnouncementBanner = ({
     className={`flex w-full items-start space-x-3 rounded-md border border-indigo-500 bg-indigo-500/20 p-4 text-gray-100 ${className}`}
   >
     <InformationCircleIcon className="mt-0.5 h-5 w-5 flex-shrink-0" />
-    <div className="min-w-0 flex-1 whitespace-pre-line break-words [&_p+p]:mt-2">
+    <div className="min-w-0 flex-1 break-words [&_p+p]:mt-2 [&_p]:whitespace-pre-line">
       <ReactMarkdown
         allowedElements={['p', 'a', 'strong', 'em']}
         unwrapDisallowed
